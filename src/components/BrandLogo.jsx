@@ -1,4 +1,4 @@
-import React from "react";
+ï»¿import React from "react";
 import "./BrandLogo.css";
 
 export default function BrandLogo({ size = "normal", showName = true }) {
@@ -13,10 +13,9 @@ export default function BrandLogo({ size = "normal", showName = true }) {
       {showName && (
         <div className="sg-brand-name">
           <div>Smart Gold Investing</div>
-          <small>GOLD • SILVER • GOLD SAVINGS</small>
+          <small>GOLD â€¢ SILVER â€¢ GOLD SAVINGS</small>
         </div>
       )}
     </div>
   );
 }
-
