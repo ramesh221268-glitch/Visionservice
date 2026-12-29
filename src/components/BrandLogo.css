@@ -1,0 +1,60 @@
+﻿.sg-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sg-brand-logo {
+  width: 90px;
+  height: 65px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.sg-brand-name {
+  color: #d9a928;
+  font-weight: 800;
+  font-size: 20px;
+}
+
+.sg-brand-name small {
+  display: block;
+  color: #e8c96d;
+  font-size: 10px;
+  letter-spacing: 1px;
+  margin-top: 4px;
+}
+
+.sg-brand-compact .sg-brand-logo {
+  width: 58px;
+  height: 45px;
+}
+
+.sg-brand-compact .sg-brand-name {
+  font-size: 15px;
+}
+
+.sg-brand-large {
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+}
+
+.sg-brand-large .sg-brand-logo {
+  width: 150px;
+  height: 100px;
+}
+
+.sg-brand-large .sg-brand-name {
+  font-size: 23px;
+}
+
+@media (max-width: 600px) {
+  .sg-brand-logo {
+    width: 65px;
+    height: 50px;
+  }
+  .sg-brand-name {
+    font-size: 16px;
+  }
+}
