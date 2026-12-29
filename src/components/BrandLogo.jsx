@@ -5,7 +5,7 @@ export default function BrandLogo({ size = "normal", showName = true }) {
   return (
     <div className={`sg-brand sg-brand-${size}`}>
       <img
-        src={`${import.meta.env.BASE_URL}sg-logo.webp`}
+        src={`${import.meta.env.BASE_URL}sg-logo.svg`}
         alt="SG Smart Gold Investing"
         className="sg-brand-logo"
       />
