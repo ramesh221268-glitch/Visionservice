@@ -134,6 +134,7 @@ export default function App() {
   };
 
   return (
+    <>
     <Box
       id="gold"
       sx={{
@@ -524,5 +525,6 @@ export default function App() {
       </Container>
     </Box>
     <Portal />
+    </>
   );
 }
