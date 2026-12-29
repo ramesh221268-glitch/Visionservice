@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200">
+  <rect width="300" height="200" rx="24" fill="#003B20"/>
+  <path d="M150 24 205 56v62l-55 32-55-32V56z" fill="none" stroke="#D9A928" stroke-width="7"/>
+  <path d="M150 42 187 64v43l-37 22-37-22V64z" fill="#D9A928"/>
+  <text x="150" y="174" text-anchor="middle" font-family="Georgia,serif" font-size="22" font-weight="bold" fill="#F8E7A0">SG SMART GOLD</text>
+</svg>
