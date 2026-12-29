@@ -1,5 +1,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
+import Portal from "./Portal.jsx";
+import BrandLogo from "./components/BrandLogo.jsx";
 
 import {
   Box,
@@ -143,6 +145,20 @@ export default function App() {
       }}
     >
       <Container maxWidth="xl">
+
+        {/* SG SMART GOLD INVESTING HEADER */}
+        <Box sx={{
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          py: 2,
+          mb: 3,
+          background: "#003B20",
+          border: "2px solid #D9A928",
+          borderRadius: 3
+        }}>
+          <BrandLogo size="normal" />
+        </Box>
 
         {/* DAILY GOLD RATE SECTION */}
 
@@ -507,5 +523,6 @@ export default function App() {
 
       </Container>
     </Box>
+    <Portal />
   );
 }
