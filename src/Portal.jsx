@@ -62,7 +62,7 @@ export default function Portal() {
   const [summary, setSummary] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false);\n  const [mustChangePassword, setMustChangePassword] = useState(false);\n  const [passwordForm, setPasswordForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });\n  const [resetPasswordResult, setResetPasswordResult] = useState(null);
 
   const updateForm = (key) => (event) =>
     setForm((old) => ({ ...old, [key]: event.target.value }));
@@ -238,7 +238,79 @@ export default function Portal() {
     }
   }
 
-  const successfulTotal = transactions
+
+  async function changePassword(event, isAdmin = false) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    if (passwordForm.newPassword.length < 8 || passwordForm.newPassword !== passwordForm.confirmPassword) {
+      setError("New password must be at least 8 characters and both entries must match.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const data = await api(isAdmin ? "/api/admin/change-password" : "/api/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({ currentPassword: passwordForm.currentPassword, newPassword: passwordForm.newPassword })
+      });
+      setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+      setMustChangePassword(false);
+      setMessage(data.message || "Password changed successfully.");
+      if (!isAdmin) await loadCustomerData();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetCustomerPassword(item) {
+    if (!window.confirm(`Generate a temporary password for ${item.name}? Their current password will stop working.`)) return;
+    setError("");
+    setMessage("");
+    try {
+      const data = await api(`/api/admin/customers/${item.id}/reset-password`, { method: "POST", body: "{}" });
+      setResetPasswordResult({ name: item.name, password: data.temporaryPassword });
+      setMessage("Temporary password generated. Copy it and share it securely; it is shown only once.");
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function setCustomerActive(item, active) {
+    if (!window.confirm(`${active ? "Reactivate" : "Deactivate"} ${item.name}'s account?`)) return;
+    try {
+      await api(`/api/admin/customers/${item.id}/status`, { method: "PATCH", body: JSON.stringify({ active }) });
+      setMessage(active ? "Customer reactivated." : "Customer deactivated.");
+      await loadAdminData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function permanentlyDeleteCustomer(item) {
+    const confirmText = window.prompt(`Permanent deletion removes ${item.name} and ALL linked payment history. Type DELETE CUSTOMER ${item.id} to continue.`);
+    if (confirmText !== `DELETE CUSTOMER ${item.id}`) return;
+    try {
+      await api(`/api/admin/customers/${item.id}`, { method: "DELETE", body: JSON.stringify({ confirmText }) });
+      setMessage("Customer and associated payment history permanently deleted.");
+      await loadAdminData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function deletePaymentRecord(transaction) {
+    if (!window.confirm(`Delete payment record #${transaction.id}? This cannot be undone.`)) return;
+    try {
+      await api(`/api/admin/transactions/${transaction.id}`, { method: "DELETE", body: "{}" });
+      setMessage("Payment record deleted.");
+      await loadAdminData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+\n  const successfulTotal = transactions
     .filter((t) => t.status === "successful")
     .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
@@ -376,6 +448,17 @@ export default function Portal() {
               </Stack>
             </Paper>
 
+            <Paper component="form" onSubmit={(e) => changePassword(e, false)} sx={{ p: 2, borderRadius: 3 }}>
+              <Typography variant="h6" fontWeight={800} mb={2}>{mustChangePassword ? "Change Temporary Password" : "Change My Password"}</Typography>
+              {mustChangePassword && <Alert severity="warning" sx={{ mb: 2 }}>You must set a new password before viewing your account.</Alert>}
+              <Stack spacing={2}>
+                <TextField fullWidth type="password" label="Current password" value={passwordForm.currentPassword} onChange={(e) => setPasswordForm((v) => ({ ...v, currentPassword: e.target.value }))} required />
+                <TextField fullWidth type="password" label="New password (minimum 8 characters)" value={passwordForm.newPassword} onChange={(e) => setPasswordForm((v) => ({ ...v, newPassword: e.target.value }))} inputProps={{ minLength: 8 }} required />
+                <TextField fullWidth type="password" label="Confirm new password" value={passwordForm.confirmPassword} onChange={(e) => setPasswordForm((v) => ({ ...v, confirmPassword: e.target.value }))} inputProps={{ minLength: 8 }} required />
+                <Button type="submit" variant="contained" disabled={busy} sx={{ alignSelf: "flex-start", bgcolor: "#9B6500" }}>{busy ? "Updating..." : "Update Password"}</Button>
+              </Stack>
+            </Paper>
+            {!mustChangePassword && <>
             <Grid container spacing={2}>
               <Grid size={{ xs: 12, sm: 6 }}>
                 <Card><CardContent>
@@ -439,6 +522,7 @@ export default function Portal() {
                 </Box>
               )}
             </Paper>
+            </>}
           </Stack>
         )}
 
@@ -464,6 +548,20 @@ export default function Portal() {
               </Stack>
             </Paper>
 
+            <Paper component="form" onSubmit={(e) => changePassword(e, true)} sx={{ p: 2, borderRadius: 3 }}>
+              <Typography variant="h6" fontWeight={800} mb={2}>Change Administrator Password</Typography>
+              <Grid container spacing={2}>
+                <Grid size={{ xs: 12, sm: 4 }}><TextField fullWidth type="password" label="Current password" value={passwordForm.currentPassword} onChange={(e) => setPasswordForm((v) => ({ ...v, currentPassword: e.target.value }))} required /></Grid>
+                <Grid size={{ xs: 12, sm: 4 }}><TextField fullWidth type="password" label="New password (minimum 8 characters)" value={passwordForm.newPassword} onChange={(e) => setPasswordForm((v) => ({ ...v, newPassword: e.target.value }))} inputProps={{ minLength: 8 }} required /></Grid>
+                <Grid size={{ xs: 12, sm: 4 }}><TextField fullWidth type="password" label="Confirm new password" value={passwordForm.confirmPassword} onChange={(e) => setPasswordForm((v) => ({ ...v, confirmPassword: e.target.value }))} inputProps={{ minLength: 8 }} required /></Grid>
+                <Grid size={{ xs: 12 }}><Button type="submit" variant="contained" disabled={busy} sx={{ bgcolor: "#9B6500" }}>Update Admin Password</Button></Grid>
+              </Grid>
+            </Paper>
+            {resetPasswordResult && (
+              <Alert severity="warning" action={<Button color="inherit" size="small" onClick={() => { navigator.clipboard?.writeText(resetPasswordResult.password); }}>Copy</Button>}>
+                Temporary password for {resetPasswordResult.name}: <strong>{resetPasswordResult.password}</strong> — share securely; it is displayed only once.
+              </Alert>
+            )}
             {summary && (
               <Grid container spacing={2}>
                 {[
@@ -566,7 +664,7 @@ export default function Portal() {
                         <TableCell><Status value={Number(t.paidAmount || 0) > 0 && Number(t.paidAmount || 0) < Number(t.amount || 0) ? "partially paid" : t.status === "successful" ? "paid" : t.status} /></TableCell>
                         <TableCell>{t.paymentMethod || "manual"}{t.notes ? ` — ${t.notes}` : ""}</TableCell>
                         <TableCell>{new Date(t.createdAt + (t.createdAt?.endsWith("Z") ? "" : "Z")).toLocaleString("en-IN")}</TableCell>
-                        <TableCell><Button size="small" onClick={() => beginEditPayment(t)}>Edit</Button></TableCell>
+                        <TableCell><Stack direction="row" spacing={0.5}><Button size="small" onClick={() => beginEditPayment(t)}>Edit</Button><Button size="small" color="error" onClick={() => deletePaymentRecord(t)}>Delete</Button></Stack></TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -582,14 +680,14 @@ export default function Portal() {
                 <Table size="small">
                   <TableHead><TableRow>
                     <TableCell>Name</TableCell><TableCell>Mobile</TableCell>
-                    <TableCell>Email</TableCell><TableCell>Registered</TableCell>
+                    <TableCell>Email</TableCell><TableCell>Registered</TableCell><TableCell>Status</TableCell><TableCell>Actions</TableCell>
                   </TableRow></TableHead>
                   <TableBody>
                     {customers.map((c) => (
                       <TableRow key={c.id}>
                         <TableCell>{c.name}</TableCell><TableCell>{c.mobile}</TableCell>
                         <TableCell>{c.email || "—"}</TableCell>
-                        <TableCell>{c.createdAt}</TableCell>
+                        <TableCell>{c.createdAt}</TableCell>\n                        <TableCell>{c.isActive ? "Active" : "Deactivated"}</TableCell>\n                        <TableCell><Stack direction="row" spacing={0.5} flexWrap="wrap"><Button size="small" onClick={() => resetCustomerPassword(c)} disabled={!c.isActive}>Reset password</Button><Button size="small" color={c.isActive ? "warning" : "success"} onClick={() => setCustomerActive(c, !c.isActive)}>{c.isActive ? "Deactivate" : "Reactivate"}</Button><Button size="small" color="error" onClick={() => permanentlyDeleteCustomer(c)}>Delete permanently</Button></Stack></TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
