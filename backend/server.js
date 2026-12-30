@@ -55,23 +55,48 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     customer_id INTEGER NOT NULL,
     category TEXT NOT NULL CHECK(category IN ('GOLD','SILVER','1GM GOLD SAVING')),
-    amount INTEGER NOT NULL CHECK(amount >= 500 AND amount <= 100000),
+    amount INTEGER NOT NULL CHECK(amount >= 1 AND amount <= 10000000),
     currency TEXT NOT NULL DEFAULT 'INR',
-    status TEXT NOT NULL DEFAULT 'pending'
-      CHECK(status IN ('pending','successful','failed')),
-    razorpay_order_id TEXT NOT NULL UNIQUE,
+    paid_amount INTEGER NOT NULL DEFAULT 0 CHECK(paid_amount >= 0 AND paid_amount <= amount),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','successful','failed')),
+    payment_method TEXT NOT NULL DEFAULT 'manual',
+    notes TEXT,
+    razorpay_order_id TEXT UNIQUE,
     razorpay_payment_id TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(customer_id) REFERENCES customers(id)
   );
 `);
 
-const razorpay = process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET
-  ? new Razorpay({
-      key_id: process.env.RAZORPAY_KEY_ID,
-      key_secret: process.env.RAZORPAY_KEY_SECRET
-    })
-  : null;
+// Preserve old records while upgrading the payment table for admin-managed payments.
+const txCols = db.prepare("PRAGMA table_info(transactions)").all();
+const txNames = new Set(txCols.map((c) => c.name));
+if (!txNames.has("paid_amount") || txCols.some((c) => c.name === "razorpay_order_id" && c.notnull === 1)) {
+  db.exec(`BEGIN;
+    CREATE TABLE transactions_new (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL,
+      category TEXT NOT NULL CHECK(category IN ('GOLD','SILVER','1GM GOLD SAVING')),
+      amount INTEGER NOT NULL CHECK(amount >= 1 AND amount <= 10000000),
+      currency TEXT NOT NULL DEFAULT 'INR',
+      paid_amount INTEGER NOT NULL DEFAULT 0 CHECK(paid_amount >= 0 AND paid_amount <= amount),
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','successful','failed')),
+      payment_method TEXT NOT NULL DEFAULT 'manual', notes TEXT,
+      razorpay_order_id TEXT UNIQUE, razorpay_payment_id TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(customer_id) REFERENCES customers(id)
+    );
+    INSERT INTO transactions_new (id,customer_id,category,amount,currency,paid_amount,status,payment_method,razorpay_order_id,razorpay_payment_id,created_at,updated_at)
+    SELECT id,customer_id,category,amount,currency,
+      CASE WHEN status='successful' THEN amount ELSE 0 END,
+      status,'razorpay',razorpay_order_id,razorpay_payment_id,created_at,created_at FROM transactions;
+    DROP TABLE transactions;
+    ALTER TABLE transactions_new RENAME TO transactions;
+    COMMIT;`);
+}
+
+const razorpay = null;
 
 app.use(helmet());
 app.use(cors({
@@ -106,16 +131,7 @@ const loginSchema = z.object({
   password: z.string().min(1).max(72)
 });
 
-const paymentSchema = z.object({
-  category: z.enum(categories),
-  amount: z.number().int().min(500).max(100000)
-});
-
-const verifySchema = z.object({
-  orderId: z.string().min(1),
-  paymentId: z.string().min(1),
-  signature: z.string().min(1)
-});
+const manualPaymentSchema = z.object({ customerId: z.number().int().positive(), category: z.enum(categories), amount: z.number().int().min(1).max(10000000), paidAmount: z.number().int().min(0).max(10000000), notes: z.string().trim().max(500).optional().default("") }).refine(v => v.paidAmount <= v.amount, { message: "Collected amount cannot exceed total amount." });
 
 function setSession(res, payload) {
   const token = jwt.sign(payload, JWT_SECRET, { expiresIn: "8h" });
@@ -165,13 +181,6 @@ function requireAuth(role) {
 
 const customerAuth = requireAuth("customer");
 const adminAuth = requireAuth("admin");
-
-function safeEqualHex(a, b) {
-  if (!/^[a-f0-9]+$/i.test(a) || !/^[a-f0-9]+$/i.test(b)) return false;
-  const left = Buffer.from(a, "hex");
-  const right = Buffer.from(b, "hex");
-  return left.length === right.length && crypto.timingSafeEqual(left, right);
-}
 
 function publicCustomer(customer) {
   return {
@@ -271,9 +280,7 @@ app.post("/api/auth/logout", (req, res) => {
 // Customer can see only their own transactions
 app.get("/api/customer/transactions", customerAuth, (req, res) => {
   const transactions = db.prepare(`
-    SELECT id, category, amount, currency, status,
-           razorpay_order_id AS orderId,
-           razorpay_payment_id AS paymentId, created_at AS createdAt
+    SELECT id, category, amount, paid_amount AS paidAmount, currency, status, payment_method AS paymentMethod, notes, created_at AS createdAt
     FROM transactions
     WHERE customer_id = ?
     ORDER BY id DESC
@@ -282,145 +289,34 @@ app.get("/api/customer/transactions", customerAuth, (req, res) => {
   res.json({ transactions });
 });
 
-// Create Razorpay order
-app.post("/api/payments/create-order", customerAuth, async (req, res) => {
-  const parsed = paymentSchema.safeParse(req.body);
-  if (!parsed.success) {
-    return res.status(400).json({ error: "Choose a category and an amount from ₹500 to ₹1,00,000." });
-  }
-  if (!razorpay) {
-    return res.status(503).json({ error: "Razorpay test credentials have not been configured." });
-  }
-
-  try {
-    const { category, amount } = parsed.data;
-    const receipt = `vs_${crypto.randomBytes(12).toString("hex")}`;
-    const order = await razorpay.orders.create({
-      amount: amount * 100,
-      currency: "INR",
-      receipt,
-      notes: {
-        customerId: String(req.session.id),
-        category
-      }
-    });
-
-    db.prepare(`
-      INSERT INTO transactions (customer_id, category, amount, razorpay_order_id)
-      VALUES (?, ?, ?, ?)
-    `).run(req.session.id, category, amount, order.id);
-
-    res.status(201).json({
-      orderId: order.id,
-      amount: order.amount,
-      currency: order.currency,
-      keyId: process.env.RAZORPAY_KEY_ID
-    });
-  } catch (error) {
-    console.error("Order creation error:", error);
-    res.status(500).json({ error: "Unable to create payment order." });
-  }
-});
-
-// Verify payment signature and confirm captured status with Razorpay
-app.post("/api/payments/verify", customerAuth, async (req, res) => {
-  const parsed = verifySchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "Invalid payment verification details." });
-  if (!razorpay) return res.status(503).json({ error: "Payment gateway is not configured." });
-
-  const { orderId, paymentId, signature } = parsed.data;
-  const transaction = db.prepare(`
-    SELECT * FROM transactions WHERE razorpay_order_id = ? AND customer_id = ?
-  `).get(orderId, req.session.id);
-
-  if (!transaction) return res.status(404).json({ error: "Payment order not found." });
-
-  const expected = crypto
-    .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
-    .update(`${orderId}|${paymentId}`)
-    .digest("hex");
-
-  if (!safeEqualHex(expected, signature)) {
-    return res.status(400).json({ error: "Payment signature verification failed." });
-  }
-
-  try {
-    const payment = await razorpay.payments.fetch(paymentId);
-    if (
-      payment.order_id !== orderId ||
-      payment.amount !== transaction.amount * 100 ||
-      payment.currency !== transaction.currency
-    ) {
-      return res.status(400).json({ error: "Payment details do not match this order." });
-    }
-
-    const status = transaction.status === "successful" ? "successful" :
-      payment.status === "captured" ? "successful" :
-      payment.status === "failed" ? "failed" : "pending";
-
-    db.prepare(`
-      UPDATE transactions
-      SET status = ?, razorpay_payment_id = ?
-      WHERE id = ? AND status != 'successful'
-    `).run(status, paymentId, transaction.id);
-
-    res.json({ status, message: status === "successful" ? "Payment confirmed." : "Payment is not yet captured." });
-  } catch (error) {
-    console.error("Payment verification error:", error);
-    res.status(502).json({ error: "Could not confirm payment with Razorpay. Check transaction status again later." });
-  }
-});
-
-// Razorpay webhook: configure this URL in Razorpay dashboard
-app.post("/api/payments/webhook", (req, res) => {
-  const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
-  const signature = req.headers["x-razorpay-signature"];
-
-  if (!secret || !signature || !req.rawBody) {
-    return res.status(400).json({ error: "Webhook configuration or signature missing." });
-  }
-
-  const expected = crypto.createHmac("sha256", secret).update(req.rawBody).digest("hex");
-  if (!safeEqualHex(expected, signature)) {
-    return res.status(400).json({ error: "Invalid webhook signature." });
-  }
-
-  const event = req.body?.event;
-  const payment = req.body?.payload?.payment?.entity;
-
-  if (payment?.order_id && payment?.id) {
-    const transaction = db.prepare(`
-      SELECT id, amount, currency, status
-      FROM transactions
-      WHERE razorpay_order_id = ?
-    `).get(payment.order_id);
-
-    const paymentMatches =
-      transaction &&
-      payment.amount === transaction.amount * 100 &&
-      payment.currency === transaction.currency;
-
-    if (paymentMatches && event === "payment.captured") {
-      db.prepare(`
-        UPDATE transactions
-        SET status = 'successful', razorpay_payment_id = ?
-        WHERE id = ? AND status != 'successful'
-      `).run(payment.id, transaction.id);
-    } else if (paymentMatches && event === "payment.failed") {
-      db.prepare(`
-        UPDATE transactions
-        SET status = 'failed', razorpay_payment_id = ?
-        WHERE id = ? AND status != 'successful'
-      `).run(payment.id, transaction.id);
-    } else if (!paymentMatches) {
-      console.warn("Webhook ignored: payment does not match a stored order.");
-    }
-  }
-
-  res.json({ received: true });
-});
+// Gateway disabled: customers have read-only access to payment records.
+app.post("/api/payments/create-order", customerAuth, (req,res) => res.status(403).json({ error: "Payments are managed by the administrator only." }));
+app.post("/api/payments/verify", customerAuth, (req,res) => res.status(403).json({ error: "Payments are managed by the administrator only." }));
+app.post("/api/payments/webhook", (req,res) => res.status(410).json({ error: "Payment gateway is disabled." }));
 
 // Admin can see all customers and transactions
+app.post("/api/admin/transactions", adminAuth, (req,res) => {
+  const parsed = manualPaymentSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid payment details." });
+  const { customerId, category, amount, paidAmount, notes } = parsed.data;
+  if (!db.prepare("SELECT id FROM customers WHERE id = ?").get(customerId)) return res.status(404).json({ error: "Customer not found." });
+  const status = paidAmount >= amount ? "successful" : "pending";
+  const result = db.prepare("INSERT INTO transactions (customer_id,category,amount,paid_amount,status,payment_method,notes) VALUES (?,?,?,?,?,'manual',?)").run(customerId,category,amount,paidAmount,status,notes || null);
+  res.status(201).json({ id: result.lastInsertRowid, message: "Payment record created." });
+});
+
+app.patch("/api/admin/transactions/:id", adminAuth, (req,res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid payment record." });
+  const parsed = manualPaymentSchema.omit({ customerId: true }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid payment details." });
+  if (!db.prepare("SELECT id FROM transactions WHERE id = ?").get(id)) return res.status(404).json({ error: "Payment record not found." });
+  const { category, amount, paidAmount, notes } = parsed.data;
+  const status = paidAmount >= amount ? "successful" : "pending";
+  db.prepare("UPDATE transactions SET category=?,amount=?,paid_amount=?,status=?,payment_method='manual',notes=?,razorpay_order_id=NULL,razorpay_payment_id=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(category,amount,paidAmount,status,notes || null,id);
+  res.json({ message: "Payment record updated." });
+});
+
 app.get("/api/admin/customers", adminAuth, (req, res) => {
   const customers = db.prepare(`
     SELECT id, name, mobile, email, created_at AS createdAt
@@ -431,10 +327,7 @@ app.get("/api/admin/customers", adminAuth, (req, res) => {
 
 app.get("/api/admin/transactions", adminAuth, (req, res) => {
   const transactions = db.prepare(`
-    SELECT t.id, t.category, t.amount, t.currency, t.status,
-           t.razorpay_order_id AS orderId,
-           t.razorpay_payment_id AS paymentId,
-           t.created_at AS createdAt,
+    SELECT t.id, t.category, t.amount, t.paid_amount AS paidAmount, t.currency, t.status, t.payment_method AS paymentMethod, t.notes, t.created_at AS createdAt,
            c.id AS customerId, c.name AS customerName, c.mobile AS customerMobile
     FROM transactions t
     JOIN customers c ON c.id = t.customer_id
@@ -448,7 +341,7 @@ app.get("/api/admin/summary", adminAuth, (req, res) => {
   const totals = db.prepare(`
     SELECT
       COUNT(*) AS totalTransactions,
-      COALESCE(SUM(CASE WHEN status = 'successful' THEN amount ELSE 0 END), 0) AS successfulAmount,
+      COALESCE(SUM(paid_amount), 0) AS successfulAmount,
       SUM(CASE WHEN status = 'successful' THEN 1 ELSE 0 END) AS successfulCount,
       SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pendingCount,
       SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failedCount
@@ -466,5 +359,5 @@ app.use((err, req, res, next) => {
 app.listen(PORT, () => {
   console.log(`Vision Services API running at http://localhost:${PORT}`);
   console.log(`Frontend origins: ${FRONTEND_URLS.join(", ")}`);
-  console.log(`Razorpay configured: ${Boolean(razorpay)}`);
+  console.log("Payment mode: administrator-managed manual records.");
 });
