@@ -31,3 +31,56 @@ body {
 *, *::before, *::after {
   box-sizing: border-box;
 }
+
+/* Visionservice account portal refresh */
+#customer-portal {
+  color: #1f2937;
+}
+
+#customer-portal .MuiPaper-root {
+  border: 1px solid #e7ebe4;
+  border-radius: 18px;
+  box-shadow: 0 8px 26px rgba(25, 45, 30, 0.055);
+}
+
+#customer-portal .MuiCard-root {
+  border: 1px solid #e7ebe4;
+  border-radius: 18px;
+  box-shadow: 0 8px 24px rgba(25, 45, 30, 0.055);
+  transition: box-shadow 180ms ease, transform 180ms ease;
+}
+
+#customer-portal .MuiCard-root:hover {
+  box-shadow: 0 12px 30px rgba(25, 45, 30, 0.09);
+}
+
+#customer-portal .MuiButton-root {
+  border-radius: 10px;
+  font-weight: 700;
+  text-transform: none;
+}
+
+#customer-portal .MuiOutlinedInput-root {
+  border-radius: 11px;
+  background: #fff;
+}
+
+#customer-portal .MuiTableHead-root .MuiTableCell-root {
+  background: #f1f5ef;
+  color: #294735;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+#customer-portal .MuiTableBody-root .MuiTableRow-root:hover {
+  background: #fafcf8;
+}
+
+#customer-portal .MuiAlert-root {
+  border-radius: 12px;
+}
+
+#customer-portal :focus-visible {
+  outline-color: #9b6500;
+}
+
