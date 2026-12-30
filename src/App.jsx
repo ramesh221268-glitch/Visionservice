@@ -200,7 +200,7 @@ export default function App() {
             <Grid size={{ xs: 12, sm: 6 }}>
               <RateCard
                 title="24K Gold (1 Gram)"
-                price="â‚¹13,069"
+                price="₹13,069"
                 description="99.9% Pure Gold"
                 color="#9B6500"
                 background="#FFF3D1"
@@ -248,7 +248,7 @@ export default function App() {
                       my: 1,
                     }}
                   >
-                    â‚¹11,980
+                    ₹11,980
                   </Typography>
 
                   <Typography variant="body2" color="text.secondary">
@@ -307,7 +307,7 @@ export default function App() {
             <Grid size={{ xs: 6, sm: 6, md: 3 }}>
               <RateCard
                 title="Silver (1 Gram)"
-                price="â‚¹203"
+                price="₹203"
                 description="Per Gram"
                 color="#475569"
                 background="#EEF1F5"
@@ -319,7 +319,7 @@ export default function App() {
             <Grid size={{ xs: 6, sm: 6, md: 3 }}>
               <RateCard
                 title="Silver (10 Gram)"
-                price="â‚¹2,030"
+                price="₹2,030"
                 description="Per 10 Grams"
                 color="#475569"
                 background="#EEF1F5"
@@ -331,7 +331,7 @@ export default function App() {
             <Grid size={{ xs: 6, sm: 6, md: 3 }}>
               <RateCard
                 title="Silver (100 Gram)"
-                price="â‚¹20,300"
+                price="₹20,300"
                 description="Per 100 Grams"
                 color="#475569"
                 background="#EEF1F5"
@@ -343,7 +343,7 @@ export default function App() {
             <Grid size={{ xs: 6, sm: 6, md: 3 }}>
               <RateCard
                 title="Silver (1 KG)"
-                price="â‚¹2,03,000"
+                price="₹2,03,000"
                 description="Per Kilogram"
                 color="#475569"
                 background="#EEF1F5"
