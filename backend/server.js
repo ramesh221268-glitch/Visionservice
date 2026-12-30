@@ -411,7 +411,7 @@ app.patch("/api/admin/transactions/:id", adminAuth, (req,res) => {
 
 app.get("/api/admin/customers", adminAuth, (req, res) => {
   const customers = db.prepare(`
-    SELECT id, name, mobile, email, created_at AS createdAt
+    SELECT id, name, mobile, email, is_active AS isActive, created_at AS createdAt
     FROM customers ORDER BY id DESC
   `).all();
   res.json({ customers });
