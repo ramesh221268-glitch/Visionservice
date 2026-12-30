@@ -62,7 +62,10 @@ export default function Portal() {
   const [summary, setSummary] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);\n  const [mustChangePassword, setMustChangePassword] = useState(false);\n  const [passwordForm, setPasswordForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });\n  const [resetPasswordResult, setResetPasswordResult] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
+  const [resetPasswordResult, setResetPasswordResult] = useState(null);
 
   const updateForm = (key) => (event) =>
     setForm((old) => ({ ...old, [key]: event.target.value }));
@@ -310,7 +313,8 @@ export default function Portal() {
       setError(err.message);
     }
   }
-\n  const successfulTotal = transactions
+
+  const successfulTotal = transactions
     .filter((t) => t.status === "successful")
     .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
@@ -687,7 +691,9 @@ export default function Portal() {
                       <TableRow key={c.id}>
                         <TableCell>{c.name}</TableCell><TableCell>{c.mobile}</TableCell>
                         <TableCell>{c.email || "—"}</TableCell>
-                        <TableCell>{c.createdAt}</TableCell>\n                        <TableCell>{c.isActive ? "Active" : "Deactivated"}</TableCell>\n                        <TableCell><Stack direction="row" spacing={0.5} flexWrap="wrap"><Button size="small" onClick={() => resetCustomerPassword(c)} disabled={!c.isActive}>Reset password</Button><Button size="small" color={c.isActive ? "warning" : "success"} onClick={() => setCustomerActive(c, !c.isActive)}>{c.isActive ? "Deactivate" : "Reactivate"}</Button><Button size="small" color="error" onClick={() => permanentlyDeleteCustomer(c)}>Delete permanently</Button></Stack></TableCell>
+                        <TableCell>{c.createdAt}</TableCell>
+                        <TableCell>{c.isActive ? "Active" : "Deactivated"}</TableCell>
+                        <TableCell><Stack direction="row" spacing={0.5} flexWrap="wrap"><Button size="small" onClick={() => resetCustomerPassword(c)} disabled={!c.isActive}>Reset password</Button><Button size="small" color={c.isActive ? "warning" : "success"} onClick={() => setCustomerActive(c, !c.isActive)}>{c.isActive ? "Deactivate" : "Reactivate"}</Button><Button size="small" color="error" onClick={() => permanentlyDeleteCustomer(c)}>Delete permanently</Button></Stack></TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
