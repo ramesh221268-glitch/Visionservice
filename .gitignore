@@ -22,3 +22,14 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Vision Services backend secrets and database
+.env
+.env.*
+!.env.example
+backend/data/
+
+# Local backups and review archives
+*.sg-backup
+backend/*.before-*
+Visionservice-Review.zip
