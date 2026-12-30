@@ -109,13 +109,13 @@ export default function Portal() {
   }, []);
 
   useEffect(() => {
-    if (!role) return undefined;
+    if (!role || (role === "customer" && mustChangePassword)) return undefined;
     const timer = window.setInterval(() => {
       const refresh = role === "admin" ? loadAdminData : loadCustomerData;
       refresh().catch((err) => setError(err.message));
     }, 30000);
     return () => window.clearInterval(timer);
-  }, [role]);
+  }, [role, mustChangePassword]);
 
   async function submitAuth(event) {
     event.preventDefault();
