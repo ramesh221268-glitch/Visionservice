@@ -341,7 +341,7 @@ export default function Portal() {
   };
 
   return (
-    <Box id="customer-portal" sx={{ bgcolor: "#FFF9E9", py: 5 }}>
+    <Box id="customer-portal" sx={{ minHeight: "100vh", background: "linear-gradient(180deg, #f5f7f2 0%, #fffaf0 48%, #f7f8f5 100%)", py: { xs: 2.5, sm: 4, md: 6 } }}>
       <Container maxWidth="lg">
         <Box sx={{
           display: "flex",
@@ -349,12 +349,14 @@ export default function Portal() {
           mb: 2,
           p: 2,
           bgcolor: "#003B20",
-          borderRadius: 3,
-          border: "2px solid #D9A928"
+          borderRadius: 4,
+          border: "1px solid rgba(217,169,40,0.8)",
+          boxShadow: "0 14px 35px rgba(0,59,32,0.16)",
+          background: "linear-gradient(135deg, #003B20 0%, #075532 100%)"
         }}>
           <BrandLogo size="normal" />
         </Box>
-        <Typography variant="h4" textAlign="center" sx={heading}>
+        <Typography variant="h4" textAlign="center" sx={{ ...heading, fontSize: { xs: "1.65rem", sm: "2rem" }, letterSpacing: "-0.03em", mb: 1 }}>
           SG Smart Gold Investing
         </Typography>
         <Typography textAlign="center" color="text.secondary" mb={4}>
@@ -365,23 +367,26 @@ export default function Portal() {
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
         {!role && (
-          <Paper elevation={3} sx={{ maxWidth: 520, mx: "auto", p: { xs: 2, sm: 4 }, borderRadius: 3 }}>
+          <Paper elevation={0} sx={{ maxWidth: 520, mx: "auto", p: { xs: 2.25, sm: 4 }, borderRadius: 4, border: "1px solid #e5e9e2", boxShadow: "0 20px 55px rgba(20,45,30,0.10)", background: "rgba(255,255,255,0.96)" }}>
             <Box sx={{
               bgcolor: "#003B20",
               border: "2px solid #D9A928",
-              borderRadius: 2,
+              borderRadius: 3,
               p: 2,
-              mb: 3
+              mb: 3,
+              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.12)"
             }}>
               <BrandLogo size="large" />
             </Box>
-            <Stack direction="row" spacing={1} justifyContent="center" mb={3}>
-              <Button variant={!adminMode ? "contained" : "outlined"}
-                onClick={() => { setAdminMode(false); setError(""); }}>
+            <Stack direction="row" spacing={1} justifyContent="center" mb={3} sx={{ p: 0.6, bgcolor: "#f1f4ef", borderRadius: 3 }}>
+              <Button fullWidth variant={!adminMode ? "contained" : "text"}
+                onClick={() => { setAdminMode(false); setError(""); }}
+                sx={{ py: 1.15, borderRadius: 2.5, fontWeight: 800, boxShadow: !adminMode ? "0 4px 12px rgba(0,59,32,0.18)" : "none" }}>
                 Customer
               </Button>
-              <Button variant={adminMode ? "contained" : "outlined"}
-                onClick={() => { setAdminMode(true); setError(""); }}>
+              <Button fullWidth variant={adminMode ? "contained" : "text"}
+                onClick={() => { setAdminMode(true); setError(""); }}
+                sx={{ py: 1.15, borderRadius: 2.5, fontWeight: 800, boxShadow: adminMode ? "0 4px 12px rgba(0,59,32,0.18)" : "none" }}>
                 Admin
               </Button>
             </Stack>
@@ -396,9 +401,13 @@ export default function Portal() {
             )}
 
             <Box component="form" onSubmit={submitAuth}>
-              <Typography variant="h6" fontWeight={700} mb={2}>
+              <Typography variant="h5" fontWeight={800} mb={0.75} sx={{ color: "#163b29", letterSpacing: "-0.02em" }}>
                 {adminMode ? "Administrator Login" :
-                  mode === "register" ? "Create Customer Account" : "Customer Login"}
+                  mode === "register" ? "Create Customer Account" : "Welcome back"}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" mb={2}>
+                {adminMode ? "Sign in to manage customers and account records." :
+                  mode === "register" ? "Create your secure customer account." : "Sign in to view your account and payment information."}
               </Typography>
 
               {adminMode ? (
@@ -424,7 +433,7 @@ export default function Portal() {
                 required />
 
               <Button fullWidth type="submit" variant="contained"
-                disabled={busy} sx={{ mt: 3, py: 1.3, bgcolor: "#9B6500" }}>
+                disabled={busy} sx={{ mt: 3, py: 1.5, bgcolor: "#9B6500", borderRadius: 2.5, fontWeight: 800, fontSize: "1rem", boxShadow: "0 7px 16px rgba(155,101,0,0.2)", "&:hover": { bgcolor: "#805400", boxShadow: "0 9px 20px rgba(155,101,0,0.25)" } }}>
                 {busy ? "Please wait..." :
                   adminMode ? "Admin Login" :
                     mode === "register" ? "Create Account" : "Login"}
