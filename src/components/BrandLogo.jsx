@@ -19,3 +19,5 @@ export default function BrandLogo({ size = "normal", showName = true }) {
     </div>
   );
 }
+
+

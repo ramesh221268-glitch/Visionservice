@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import BrandLogo from "./components/BrandLogo.jsx";
 import {
   Alert, Box, Button, Card, CardContent, Chip, Container,
@@ -7,18 +7,26 @@ import {
 } from "@mui/material";
 
 const categories = ["GOLD", "SILVER", "1GM GOLD SAVING"];
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
+const SESSION_TOKEN_KEY = "vision_session_token";
 
 async function api(path, options = {}) {
-  const response = await fetch(path, {
+  const token = sessionStorage.getItem(SESSION_TOKEN_KEY);
+  const headers = {
+    "Content-Type": "application/json",
+    ...(options.headers || {})
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
     credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...(options.headers || {})
-    }
+    headers
   });
 
   const data = await response.json().catch(() => ({}));
+  if (data.token) sessionStorage.setItem(SESSION_TOKEN_KEY, data.token);
+  if (path === "/api/auth/logout") sessionStorage.removeItem(SESSION_TOKEN_KEY);
   if (!response.ok) throw new Error(data.error || "Request failed.");
   return data;
 }
@@ -87,7 +95,10 @@ export default function Portal() {
   async function refreshSession() {
     try {
       const data = await api("/api/auth/me");
-      if (!data.authenticated) return;
+      if (!data.authenticated) {
+        sessionStorage.removeItem(SESSION_TOKEN_KEY);
+        return;
+      }
       setRole(data.role);
       setCustomer(data.customer || null);
       if (data.role === "customer") await loadCustomerData();
@@ -100,6 +111,15 @@ export default function Portal() {
   useEffect(() => {
     refreshSession();
   }, []);
+
+  useEffect(() => {
+    if (!role) return undefined;
+    const timer = window.setInterval(() => {
+      const refresh = role === "admin" ? loadAdminData : loadCustomerData;
+      refresh().catch((err) => setError(err.message));
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [role]);
 
   async function submitAuth(event) {
     event.preventDefault();
@@ -158,6 +178,7 @@ export default function Portal() {
     try {
       await api("/api/auth/logout", { method: "POST", body: "{}" });
     } finally {
+      sessionStorage.removeItem(SESSION_TOKEN_KEY);
       setRole("");
       setCustomer(null);
       setTransactions([]);
@@ -438,6 +459,7 @@ export default function Portal() {
                     <TableHead><TableRow>
                       <TableCell>Date</TableCell><TableCell>Category</TableCell>
                       <TableCell>Amount</TableCell><TableCell>Status</TableCell>
+                      <TableCell>Order ID</TableCell><TableCell>Payment ID</TableCell>
                     </TableRow></TableHead>
                     <TableBody>
                       {transactions.map((t) => (
@@ -446,6 +468,8 @@ export default function Portal() {
                           <TableCell>{t.category}</TableCell>
                           <TableCell>{money(t.amount)}</TableCell>
                           <TableCell><Status value={t.status} /></TableCell>
+                          <TableCell>{t.orderId || "—"}</TableCell>
+                          <TableCell>{t.paymentId || "—"}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -509,6 +533,7 @@ export default function Portal() {
                     <TableCell>Customer</TableCell><TableCell>Mobile</TableCell>
                     <TableCell>Category</TableCell><TableCell>Amount</TableCell>
                     <TableCell>Status</TableCell><TableCell>Date</TableCell>
+                    <TableCell>Order ID</TableCell><TableCell>Payment ID</TableCell>
                   </TableRow></TableHead>
                   <TableBody>
                     {transactions.map((t) => (
@@ -519,6 +544,8 @@ export default function Portal() {
                         <TableCell>{money(t.amount)}</TableCell>
                         <TableCell><Status value={t.status} /></TableCell>
                         <TableCell>{new Date(t.createdAt + (t.createdAt?.endsWith("Z") ? "" : "Z")).toLocaleString("en-IN")}</TableCell>
+                        <TableCell>{t.orderId || "—"}</TableCell>
+                        <TableCell>{t.paymentId || "—"}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
