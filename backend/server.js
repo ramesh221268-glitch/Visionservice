@@ -221,7 +221,8 @@ function publicCustomer(customer) {
     name: customer.name,
     mobile: customer.mobile,
     email: customer.email,
-    createdAt: customer.created_at
+    createdAt: customer.created_at,
+    mustChangePassword: Boolean(customer.must_change_password)
   };
 }
 
