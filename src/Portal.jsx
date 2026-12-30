@@ -45,17 +45,6 @@ function Status({ value }) {
   return <Chip size="small" color={color} label={value || "pending"} />;
 }
 
-function loadRazorpayScript() {
-  return new Promise((resolve) => {
-    if (window.Razorpay) return resolve(true);
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
-
 export default function Portal() {
   const [role, setRole] = useState("");
   const [customer, setCustomer] = useState(null);
@@ -64,8 +53,10 @@ export default function Portal() {
   const [form, setForm] = useState({
     name: "", mobile: "", email: "", password: "", username: ""
   });
-  const [category, setCategory] = useState("GOLD");
-  const [amount, setAmount] = useState("500");
+  const [paymentForm, setPaymentForm] = useState({
+    customerId: "", category: "GOLD", amount: "", paidAmount: "0", notes: ""
+  });
+  const [editingTransactionId, setEditingTransactionId] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [summary, setSummary] = useState(null);
@@ -189,66 +180,57 @@ export default function Portal() {
     }
   }
 
-  async function startPayment() {
+  function beginEditPayment(transaction) {
+    setEditingTransactionId(transaction.id);
+    setPaymentForm({
+      customerId: String(transaction.customerId),
+      category: transaction.category,
+      amount: String(transaction.amount),
+      paidAmount: String(transaction.paidAmount ?? 0),
+      notes: transaction.notes || ""
+    });
+    setMessage("");
+    setError("");
+  }
+
+  function resetPaymentForm() {
+    setEditingTransactionId(null);
+    setPaymentForm({ customerId: "", category: "GOLD", amount: "", paidAmount: "0", notes: "" });
+  }
+
+  async function savePaymentRecord(event) {
+    event.preventDefault();
     setError("");
     setMessage("");
 
-    const value = Number(amount);
-    if (!Number.isInteger(value) || value < 500 || value > 100000) {
-      setError("Enter an amount between ₹500 and ₹1,00,000.");
+    const payload = {
+      ...(editingTransactionId ? {} : { customerId: Number(paymentForm.customerId) }),
+      category: paymentForm.category,
+      amount: Number(paymentForm.amount),
+      paidAmount: Number(paymentForm.paidAmount),
+      notes: paymentForm.notes.trim()
+    };
+
+    if ((!editingTransactionId && !payload.customerId) ||
+        !Number.isInteger(payload.amount) || payload.amount < 1 || payload.amount > 10000000 ||
+        !Number.isInteger(payload.paidAmount) || payload.paidAmount < 0 ||
+        payload.paidAmount > payload.amount) {
+      setError("Enter a valid customer, total amount and collected amount. Collected amount cannot exceed the total.");
       return;
     }
 
     setBusy(true);
     try {
-      const order = await api("/api/payments/create-order", {
-        method: "POST",
-        body: JSON.stringify({ category, amount: value })
+      const path = editingTransactionId
+        ? `/api/admin/transactions/${editingTransactionId}`
+        : "/api/admin/transactions";
+      await api(path, {
+        method: editingTransactionId ? "PATCH" : "POST",
+        body: JSON.stringify(payload)
       });
-
-      const loaded = await loadRazorpayScript();
-      if (!loaded) throw new Error("Unable to load Razorpay Checkout.");
-
-      const checkout = new window.Razorpay({
-        key: order.keyId,
-        amount: order.amount,
-        currency: order.currency,
-        name: "SG Smart Gold Investing",
-        description: category,
-        order_id: order.orderId,
-        prefill: {
-          name: customer?.name || "",
-          contact: customer?.mobile || "",
-          email: customer?.email || ""
-        },
-        theme: { color: "#9B6500" },
-        handler: async (response) => {
-          try {
-            const result = await api("/api/payments/verify", {
-              method: "POST",
-              body: JSON.stringify({
-                orderId: response.razorpay_order_id,
-                paymentId: response.razorpay_payment_id,
-                signature: response.razorpay_signature
-              })
-            });
-            setMessage(result.message || "Payment verification completed.");
-            await loadCustomerData();
-          } catch (err) {
-            setError(err.message);
-            await loadCustomerData();
-          }
-        },
-        modal: {
-          ondismiss: () => loadCustomerData().catch(() => {})
-        }
-      });
-
-      checkout.on("payment.failed", () => {
-        setError("Payment failed. Check your transaction history for the latest status.");
-        loadCustomerData().catch(() => {});
-      });
-      checkout.open();
+      setMessage(editingTransactionId ? "Payment record updated." : "Payment record created.");
+      resetPaymentForm();
+      await loadAdminData();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -413,33 +395,13 @@ export default function Portal() {
               </Grid>
             </Grid>
 
-            <Paper sx={{ p: { xs: 2, sm: 3 }, borderRadius: 3 }}>
-              <Typography variant="h6" fontWeight={800} mb={2}>
-                Make a Payment
+            <Paper sx={{ p: 2, borderRadius: 3 }}>
+              <Typography variant="h6" fontWeight={800} mb={1}>
+                Payment Information
               </Typography>
-              <Grid container spacing={2} alignItems="center">
-                <Grid size={{ xs: 12, sm: 5 }}>
-                  <TextField select fullWidth label="Choose category"
-                    value={category} onChange={(e) => setCategory(e.target.value)}>
-                    {categories.map((item) =>
-                      <MenuItem key={item} value={item}>{item}</MenuItem>
-                    )}
-                  </TextField>
-                </Grid>
-                <Grid size={{ xs: 12, sm: 4 }}>
-                  <TextField fullWidth type="number" label="Amount (INR)"
-                    value={amount} onChange={(e) => setAmount(e.target.value)}
-                    inputProps={{ min: 500, max: 100000, step: 1 }} />
-                </Grid>
-                <Grid size={{ xs: 12, sm: 3 }}>
-                  <Button fullWidth variant="contained" disabled={busy}
-                    onClick={startPayment} sx={{ py: 1.8, bgcolor: "#9B6500" }}>
-                    {busy ? "Please wait..." : "Pay Now"}
-                  </Button>
-                </Grid>
-              </Grid>
-              <Typography variant="caption" color="text.secondary" display="block" mt={2}>
-                Minimum ₹500 · Maximum ₹1,00,000. Payment status is confirmed by the server.
+              <Typography color="text.secondary">
+                Payment amounts and collection records are maintained by the administrator.
+                This account is view-only. Please contact the administrator for updates.
               </Typography>
             </Paper>
 
@@ -458,8 +420,8 @@ export default function Portal() {
                   <Table size="small">
                     <TableHead><TableRow>
                       <TableCell>Date</TableCell><TableCell>Category</TableCell>
-                      <TableCell>Amount</TableCell><TableCell>Status</TableCell>
-                      <TableCell>Order ID</TableCell><TableCell>Payment ID</TableCell>
+                      <TableCell>Total Amount</TableCell><TableCell>Collected</TableCell>
+                      <TableCell>Balance</TableCell><TableCell>Status</TableCell>
                     </TableRow></TableHead>
                     <TableBody>
                       {transactions.map((t) => (
@@ -467,9 +429,9 @@ export default function Portal() {
                           <TableCell>{new Date(t.createdAt + (t.createdAt?.endsWith("Z") ? "" : "Z")).toLocaleString("en-IN")}</TableCell>
                           <TableCell>{t.category}</TableCell>
                           <TableCell>{money(t.amount)}</TableCell>
-                          <TableCell><Status value={t.status} /></TableCell>
-                          <TableCell>{t.orderId || "—"}</TableCell>
-                          <TableCell>{t.paymentId || "—"}</TableCell>
+                          <TableCell>{money(t.paidAmount)}</TableCell>
+                          <TableCell>{money(Math.max(0, Number(t.amount || 0) - Number(t.paidAmount || 0)))}</TableCell>
+                          <TableCell><Status value={Number(t.paidAmount || 0) > 0 && Number(t.paidAmount || 0) < Number(t.amount || 0) ? "partially paid" : t.status === "successful" ? "paid" : t.status} /></TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -522,6 +484,62 @@ export default function Portal() {
               </Grid>
             )}
 
+            <Paper component="form" onSubmit={savePaymentRecord} sx={{ p: { xs: 2, sm: 3 }, borderRadius: 3 }}>
+              <Typography variant="h6" fontWeight={800} mb={2}>
+                {editingTransactionId ? "Edit Payment Record" : "Add Payment Record"}
+              </Typography>
+              <Grid container spacing={2}>
+                {!editingTransactionId && (
+                  <Grid size={{ xs: 12, sm: 6 }}>
+                    <TextField select fullWidth required label="Customer"
+                      value={paymentForm.customerId}
+                      onChange={(e) => setPaymentForm((old) => ({ ...old, customerId: e.target.value }))}>
+                      {customers.map((item) => (
+                        <MenuItem key={item.id} value={String(item.id)}>
+                          {item.name} — {item.mobile}
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                  </Grid>
+                )}
+                <Grid size={{ xs: 12, sm: editingTransactionId ? 12 : 6 }}>
+                  <TextField select fullWidth label="Category" value={paymentForm.category}
+                    onChange={(e) => setPaymentForm((old) => ({ ...old, category: e.target.value }))}>
+                    {categories.map((item) => <MenuItem key={item} value={item}>{item}</MenuItem>)}
+                  </TextField>
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <TextField fullWidth required type="number" label="Total amount (₹)"
+                    value={paymentForm.amount}
+                    onChange={(e) => setPaymentForm((old) => ({ ...old, amount: e.target.value }))}
+                    inputProps={{ min: 1, max: 10000000, step: 1 }} />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <TextField fullWidth required type="number" label="Amount collected (₹)"
+                    value={paymentForm.paidAmount}
+                    onChange={(e) => setPaymentForm((old) => ({ ...old, paidAmount: e.target.value }))}
+                    inputProps={{ min: 0, max: 10000000, step: 1 }} />
+                </Grid>
+                <Grid size={{ xs: 12 }}>
+                  <TextField fullWidth multiline minRows={2} label="Admin notes (optional)"
+                    value={paymentForm.notes}
+                    onChange={(e) => setPaymentForm((old) => ({ ...old, notes: e.target.value }))} />
+                </Grid>
+                <Grid size={{ xs: 12 }}>
+                  <Stack direction="row" spacing={1}>
+                    <Button type="submit" variant="contained" disabled={busy || (!editingTransactionId && customers.length === 0)}
+                      sx={{ bgcolor: "#9B6500" }}>
+                      {busy ? "Saving..." : editingTransactionId ? "Save Changes" : "Create Record"}
+                    </Button>
+                    {editingTransactionId && <Button type="button" onClick={resetPaymentForm}>Cancel</Button>}
+                  </Stack>
+                </Grid>
+              </Grid>
+              <Typography variant="caption" color="text.secondary" display="block" mt={2}>
+                Only administrators can create or edit these records. A record is shown as partially paid when some, but not all, of the amount has been collected.
+              </Typography>
+            </Paper>
+
             <Paper sx={{ p: { xs: 1, sm: 3 }, borderRadius: 3 }}>
               <Stack direction="row" justifyContent="space-between" p={1}>
                 <Typography variant="h6" fontWeight={800}>All Transactions</Typography>
@@ -531,9 +549,10 @@ export default function Portal() {
                 <Table size="small">
                   <TableHead><TableRow>
                     <TableCell>Customer</TableCell><TableCell>Mobile</TableCell>
-                    <TableCell>Category</TableCell><TableCell>Amount</TableCell>
-                    <TableCell>Status</TableCell><TableCell>Date</TableCell>
-                    <TableCell>Order ID</TableCell><TableCell>Payment ID</TableCell>
+                    <TableCell>Category</TableCell><TableCell>Total</TableCell>
+                    <TableCell>Collected</TableCell><TableCell>Balance</TableCell>
+                    <TableCell>Status</TableCell><TableCell>Method / Notes</TableCell>
+                    <TableCell>Date</TableCell><TableCell>Action</TableCell>
                   </TableRow></TableHead>
                   <TableBody>
                     {transactions.map((t) => (
@@ -542,10 +561,12 @@ export default function Portal() {
                         <TableCell>{t.customerMobile}</TableCell>
                         <TableCell>{t.category}</TableCell>
                         <TableCell>{money(t.amount)}</TableCell>
-                        <TableCell><Status value={t.status} /></TableCell>
+                        <TableCell>{money(t.paidAmount)}</TableCell>
+                        <TableCell>{money(Math.max(0, Number(t.amount || 0) - Number(t.paidAmount || 0)))}</TableCell>
+                        <TableCell><Status value={Number(t.paidAmount || 0) > 0 && Number(t.paidAmount || 0) < Number(t.amount || 0) ? "partially paid" : t.status === "successful" ? "paid" : t.status} /></TableCell>
+                        <TableCell>{t.paymentMethod || "manual"}{t.notes ? ` — ${t.notes}` : ""}</TableCell>
                         <TableCell>{new Date(t.createdAt + (t.createdAt?.endsWith("Z") ? "" : "Z")).toLocaleString("en-IN")}</TableCell>
-                        <TableCell>{t.orderId || "—"}</TableCell>
-                        <TableCell>{t.paymentId || "—"}</TableCell>
+                        <TableCell><Button size="small" onClick={() => beginEditPayment(t)}>Edit</Button></TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
