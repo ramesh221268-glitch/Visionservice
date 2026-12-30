@@ -20,7 +20,7 @@ import {
   ArrowForward,
 } from "@mui/icons-material";
 
-import GoldImage from "./assets/GoldH.Png";
+import GoldImage from "./assets/GoldH.png";
 import DiamondImage from "./assets/Silver.png";
 import OneGramGoldImage from "./assets/1Gmgold.png";
 
@@ -528,4 +528,5 @@ export default function App() {
     </>
   );
 }
+
 
