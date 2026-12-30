@@ -300,6 +300,10 @@ export default function Portal() {
   }
 
   async function permanentlyDeleteCustomer(item) {
+    if (item.isActive) {
+      setError("Deactivate this customer first. Permanent deletion is available only for deactivated accounts.");
+      return;
+    }
     const confirmText = window.prompt(`Permanent deletion removes ${item.name} and ALL linked payment history. Type DELETE CUSTOMER ${item.id} to continue.`);
     if (confirmText !== `DELETE CUSTOMER ${item.id}`) return;
     try {
@@ -666,7 +670,7 @@ export default function Portal() {
                     <TextField select fullWidth required label="Customer"
                       value={paymentForm.customerId}
                       onChange={(e) => setPaymentForm((old) => ({ ...old, customerId: e.target.value }))}>
-                      {customers.map((item) => (
+                      {customers.filter((item) => item.isActive).map((item) => (
                         <MenuItem key={item.id} value={String(item.id)}>
                           {item.name} — {item.mobile}
                         </MenuItem>
