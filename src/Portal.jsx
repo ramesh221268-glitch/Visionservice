@@ -45,7 +45,8 @@ function Status({ value }) {
   return <Chip size="small" color={color} label={value || "pending"} />;
 }
 
-// Account security: password updates, forced reset flow, and admin-only record controls.\nexport default function Portal() {
+// Account security: password updates, forced reset flow, and admin-only record controls.
+export default function Portal() {
   const [role, setRole] = useState("");
   const [customer, setCustomer] = useState(null);
   const [mode, setMode] = useState("login");
