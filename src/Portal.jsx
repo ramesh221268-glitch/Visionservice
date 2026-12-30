@@ -40,7 +40,7 @@ function money(value) {
 }
 
 function Status({ value }) {
-  const color = value === "successful" ? "success" :
+  const color = value === "successful" || value === "paid" ? "success" :
     value === "failed" ? "error" : "warning";
   return <Chip size="small" color={color} label={value || "pending"} />;
 }
@@ -469,7 +469,7 @@ export default function Portal() {
                 {[
                   ["Customers", summary.customers],
                   ["Transactions", summary.totalTransactions],
-                  ["Successful amount", money(summary.successfulAmount)],
+                  ["Amount collected", money(summary.successfulAmount)],
                   ["Successful", summary.successfulCount],
                   ["Pending", summary.pendingCount],
                   ["Failed", summary.failedCount]
