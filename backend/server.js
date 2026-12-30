@@ -30,7 +30,6 @@ const PORT = Number(process.env.PORT || 5000);
 const FRONTEND_URLS = (process.env.FRONTEND_URL || "http://localhost:5173")
   .split(",").map((value) => value.trim()).filter(Boolean);
 const JWT_SECRET = process.env.JWT_SECRET;
-const ADMIN_PASSWORD_HASH = await bcrypt.hash(process.env.ADMIN_PASSWORD, 12);
 const COOKIE_NAME = "vision_session";
 const isProduction = process.env.NODE_ENV === "production";
 
@@ -48,7 +47,15 @@ db.exec(`
     mobile TEXT NOT NULL UNIQUE,
     email TEXT,
     password_hash TEXT NOT NULL,
+    password_version INTEGER NOT NULL DEFAULT 0,
+    must_change_password INTEGER NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS transactions (
@@ -68,6 +75,18 @@ db.exec(`
     FOREIGN KEY(customer_id) REFERENCES customers(id)
   );
 `);
+
+// Backward-compatible account/security migrations.
+const customerColumns = new Set(db.prepare("PRAGMA table_info(customers)").all().map((c) => c.name));
+if (!customerColumns.has("password_version")) db.exec("ALTER TABLE customers ADD COLUMN password_version INTEGER NOT NULL DEFAULT 0");
+if (!customerColumns.has("must_change_password")) db.exec("ALTER TABLE customers ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0");
+if (!customerColumns.has("is_active")) db.exec("ALTER TABLE customers ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1");
+
+const initialAdminHash = await bcrypt.hash(process.env.ADMIN_PASSWORD, 12);
+db.prepare("INSERT OR IGNORE INTO app_settings (key,value) VALUES ('admin_password_hash',?)").run(initialAdminHash);
+db.prepare("INSERT OR IGNORE INTO app_settings (key,value) VALUES ('admin_password_version','0')").run();
+const getSetting = (key) => db.prepare("SELECT value FROM app_settings WHERE key = ?").get(key)?.value;
+const setSetting = (key, value) => db.prepare("INSERT INTO app_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, String(value));
 
 // Preserve old records while upgrading the payment table for admin-managed payments.
 const txCols = db.prepare("PRAGMA table_info(transactions)").all();
@@ -160,7 +179,7 @@ function readSessionToken(req) {
   return bearer?.[1] || req.cookies?.[COOKIE_NAME] || "";
 }
 
-function requireAuth(role) {
+function requireAuth(role, options = {}) {
   return (req, res, next) => {
     try {
       const token = readSessionToken(req);
@@ -169,6 +188,19 @@ function requireAuth(role) {
       const session = jwt.verify(token, JWT_SECRET);
       if (session.role !== role) {
         return res.status(403).json({ error: "Access denied." });
+      }
+
+      if (role === "admin") {
+        if (session.passwordVersion !== Number(getSetting("admin_password_version") || 0)) {
+          return res.status(401).json({ error: "Administrator password changed. Please log in again." });
+        }
+      } else {
+        const account = db.prepare("SELECT is_active,password_version,must_change_password FROM customers WHERE id=?").get(session.id);
+        if (!account || !account.is_active) return res.status(403).json({ error: "This customer account is inactive. Contact the administrator." });
+        if (session.passwordVersion !== account.password_version) return res.status(401).json({ error: "Password changed. Please log in again." });
+        if (account.must_change_password && !(options.allowPasswordChange && req.path === "/api/auth/change-password")) {
+          return res.status(403).json({ error: "Please change your temporary password to continue.", code: "PASSWORD_CHANGE_REQUIRED" });
+        }
       }
 
       req.session = session;
@@ -180,6 +212,7 @@ function requireAuth(role) {
 }
 
 const customerAuth = requireAuth("customer");
+const passwordChangeAuth = requireAuth("customer", { allowPasswordChange: true });
 const adminAuth = requireAuth("admin");
 
 function publicCustomer(customer) {
@@ -212,7 +245,7 @@ app.post("/api/auth/register", async (req, res) => {
     `).run(name, mobile, email || null, hash);
 
     const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(result.lastInsertRowid);
-    const token = setSession(res, { id: customer.id, role: "customer" });
+    const token = setSession(res, { id: customer.id, role: "customer", passwordVersion: customer.password_version, mustChangePassword: false });
     res.status(201).json({ token, customer: publicCustomer(customer) });
   } catch (error) {
     if (String(error.code).includes("SQLITE_CONSTRAINT")) {
@@ -229,7 +262,7 @@ app.post("/api/auth/login", async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: "Enter a valid mobile and password." });
 
   const customer = db.prepare("SELECT * FROM customers WHERE mobile = ?").get(parsed.data.mobile);
-  if (!customer || !(await bcrypt.compare(parsed.data.password, customer.password_hash))) {
+  if (!customer || !customer.is_active || !(await bcrypt.compare(parsed.data.password, customer.password_hash))) {
     return res.status(401).json({ error: "Invalid mobile number or password." });
   }
 
@@ -245,13 +278,13 @@ app.post("/api/admin/login", async (req, res) => {
   }
 
   const usernameMatches = username.trim() === process.env.ADMIN_USERNAME.trim();
-  const passwordMatches = await bcrypt.compare(password, ADMIN_PASSWORD_HASH);
+  const passwordMatches = await bcrypt.compare(password, getSetting("admin_password_hash"));
 
   if (!usernameMatches || !passwordMatches) {
     return res.status(401).json({ error: "Invalid administrator credentials." });
   }
 
-  const token = setSession(res, { role: "admin" });
+  const token = setSession(res, { role: "admin", passwordVersion: Number(getSetting("admin_password_version") || 0) });
   res.json({ token, message: "Administrator login successful." });
 });
 
@@ -261,12 +294,12 @@ app.get("/api/auth/me", (req, res) => {
     if (!token) return res.json({ authenticated: false });
 
     const session = jwt.verify(token, JWT_SECRET);
-    if (session.role === "admin") return res.json({ authenticated: true, role: "admin" });
+    if (session.role === "admin") {\n      if (session.passwordVersion !== Number(getSetting("admin_password_version") || 0)) return res.json({ authenticated: false });\n      return res.json({ authenticated: true, role: "admin" });\n    }
 
     const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(session.id);
-    if (!customer) return res.json({ authenticated: false });
+    if (!customer || !customer.is_active || session.passwordVersion !== customer.password_version) return res.json({ authenticated: false });
 
-    res.json({ authenticated: true, role: "customer", customer: publicCustomer(customer) });
+    res.json({ authenticated: true, role: "customer", customer: publicCustomer(customer), mustChangePassword: Boolean(customer.must_change_password) });
   } catch {
     res.json({ authenticated: false });
   }
@@ -277,7 +310,53 @@ app.post("/api/auth/logout", (req, res) => {
   res.json({ message: "Logged out." });
 });
 
-// Customer can see only their own transactions
+
+// Password changes: current password is always required; successful changes revoke older sessions.
+const passwordChangeSchema = z.object({
+  currentPassword: z.string().min(1).max(72),
+  newPassword: z.string().min(8).max(72)
+});
+app.post("/api/auth/change-password", passwordChangeAuth, async (req, res) => {
+  const parsed = passwordChangeSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "New password must contain at least 8 characters." });
+  const customer = db.prepare("SELECT * FROM customers WHERE id=?").get(req.session.id);
+  if (!customer || !(await bcrypt.compare(parsed.data.currentPassword, customer.password_hash))) {
+    return res.status(401).json({ error: "Current password is incorrect." });
+  }
+  const hash = await bcrypt.hash(parsed.data.newPassword, 12);
+  db.prepare("UPDATE customers SET password_hash=?,password_version=password_version+1,must_change_password=0 WHERE id=?").run(hash, customer.id);
+  const updated = db.prepare("SELECT password_version FROM customers WHERE id=?").get(customer.id);
+  const token = setSession(res, { id: customer.id, role: "customer", passwordVersion: updated.password_version, mustChangePassword: false });
+  res.json({ token, message: "Password changed successfully." });
+});
+
+app.post("/api/admin/change-password", adminAuth, async (req, res) => {
+  const parsed = passwordChangeSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "New password must contain at least 8 characters." });
+  if (!(await bcrypt.compare(parsed.data.currentPassword, getSetting("admin_password_hash")))) {
+    return res.status(401).json({ error: "Current administrator password is incorrect." });
+  }
+  const hash = await bcrypt.hash(parsed.data.newPassword, 12);
+  setSetting("admin_password_hash", hash);
+  const version = Number(getSetting("admin_password_version") || 0) + 1;
+  setSetting("admin_password_version", version);
+  const token = setSession(res, { role: "admin", passwordVersion: version });
+  res.json({ token, message: "Administrator password changed successfully." });
+});
+
+// Admin reset creates a one-time temporary password; the customer must replace it at next login.
+app.post("/api/admin/customers/:id/reset-password", adminAuth, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid customer." });
+  const customer = db.prepare("SELECT id,is_active FROM customers WHERE id=?").get(id);
+  if (!customer) return res.status(404).json({ error: "Customer not found." });
+  if (!customer.is_active) return res.status(409).json({ error: "Reactivate this customer before resetting the password." });
+  const temporaryPassword = crypto.randomBytes(9).toString("base64url");
+  const hash = await bcrypt.hash(temporaryPassword, 12);
+  db.prepare("UPDATE customers SET password_hash=?,password_version=password_version+1,must_change_password=1 WHERE id=?").run(hash,id);
+  res.json({ temporaryPassword, message: "Temporary password generated. Share it securely with the customer; it will be shown only once." });
+});
+\n// Customer can see only their own transactions
 app.get("/api/customer/transactions", customerAuth, (req, res) => {
   const transactions = db.prepare(`
     SELECT id, category, amount, paid_amount AS paidAmount, currency, status, payment_method AS paymentMethod, notes, created_at AS createdAt
@@ -305,7 +384,7 @@ app.post("/api/admin/transactions", adminAuth, (req,res) => {
   res.status(201).json({ id: result.lastInsertRowid, message: "Payment record created." });
 });
 
-app.patch("/api/admin/transactions/:id", adminAuth, (req,res) => {
+app.delete("/api/admin/transactions/:id", adminAuth, (req,res) => {\n  const id = Number(req.params.id);\n  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid payment record." });\n  const result = db.prepare("DELETE FROM transactions WHERE id=?").run(id);\n  if (!result.changes) return res.status(404).json({ error: "Payment record not found." });\n  res.json({ message: "Payment record deleted." });\n});\n\napp.patch("/api/admin/transactions/:id", adminAuth, (req,res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid payment record." });
   const parsed = manualPaymentSchema.omit({ customerId: true }).safeParse(req.body);
@@ -325,7 +404,34 @@ app.get("/api/admin/customers", adminAuth, (req, res) => {
   res.json({ customers });
 });
 
-app.get("/api/admin/transactions", adminAuth, (req, res) => {
+
+// Account controls: deactivation is reversible; permanent deletion removes the customer's linked payment history.
+app.patch("/api/admin/customers/:id/status", adminAuth, (req,res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid customer." });
+  if (typeof req.body?.active !== "boolean") return res.status(400).json({ error: "Choose an account status." });
+  const result = db.prepare("UPDATE customers SET is_active=? WHERE id=?").run(req.body.active ? 1 : 0,id);
+  if (!result.changes) return res.status(404).json({ error: "Customer not found." });
+  res.json({ message: req.body.active ? "Customer account reactivated." : "Customer account deactivated." });
+});
+
+app.delete("/api/admin/customers/:id", adminAuth, (req,res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid customer." });
+  if (req.body?.confirmText !== `DELETE CUSTOMER ${id}`) {
+    return res.status(400).json({ error: `Type DELETE CUSTOMER ${id} to permanently delete this customer and their payment history.` });
+  }
+  const remove = db.transaction(() => {
+    const customer = db.prepare("SELECT id FROM customers WHERE id=?").get(id);
+    if (!customer) return false;
+    db.prepare("DELETE FROM transactions WHERE customer_id=?").run(id);
+    db.prepare("DELETE FROM customers WHERE id=?").run(id);
+    return true;
+  });
+  if (!remove()) return res.status(404).json({ error: "Customer not found." });
+  res.json({ message: "Customer and associated payment history permanently deleted." });
+});
+\napp.get("/api/admin/transactions", adminAuth, (req, res) => {
   const transactions = db.prepare(`
     SELECT t.id, t.category, t.amount, t.paid_amount AS paidAmount, t.currency, t.status, t.payment_method AS paymentMethod, t.notes, t.created_at AS createdAt,
            c.id AS customerId, c.name AS customerName, c.mobile AS customerMobile
