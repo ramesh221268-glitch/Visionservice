@@ -378,6 +378,58 @@ export default function Portal() {
             }}>
               <BrandLogo size="large" />
             </Box>
+            {!adminMode && (
+              <Box sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", sm: "112px minmax(0, 1fr)" },
+                alignItems: "center",
+                gap: 2,
+                p: 2,
+                mb: 3,
+                borderRadius: 3,
+                border: "1px solid #e8dfc9",
+                background: "linear-gradient(135deg, #fffaf0 0%, #f5f8f3 100%)"
+              }}>
+                <Box sx={{ display: "flex", justifyContent: "center" }}>
+                  <svg viewBox="0 0 140 150" role="img" aria-label="Friendly security guardian wearing gold and silver chains" style={{ width: "112px", maxWidth: "100%", height: "auto" }}>
+                    <path d="M70 8 126 29v42c0 35-23 58-56 72C37 129 14 106 14 71V29Z" fill="#e7f0e8" stroke="#0b5735" strokeWidth="5"/>
+                    <path d="M70 19 115 36v35c0 27-17 47-45 60-28-13-45-33-45-60V36Z" fill="#fffdf7"/>
+                    <path d="M47 58c0-17 10-28 23-28s23 11 23 28v12H47Z" fill="#f2c99e" stroke="#704b35" strokeWidth="2.5"/>
+                    <path d="M48 53c2-17 12-26 23-26 12 0 21 9 23 25-9-4-17-10-22-17-5 9-14 15-24 18Z" fill="#263c32"/>
+                    <circle cx="61" cy="59" r="2.5" fill="#263c32"/><circle cx="82" cy="59" r="2.5" fill="#263c32"/>
+                    <path d="M63 69q7 6 14 0" fill="none" stroke="#8b4e38" strokeWidth="2.5" strokeLinecap="round"/>
+                    <path d="M42 91q28-18 56 0l9 29H33Z" fill="#0b5735" stroke="#17432e" strokeWidth="2"/>
+                    <path d="M46 88q24 27 48 0" fill="none" stroke="#d9a928" strokeWidth="5" strokeLinecap="round"/>
+                    <path d="M50 91q20 21 40 0" fill="none" stroke="#b9c3cc" strokeWidth="4" strokeLinecap="round"/>
+                    <path d="m70 104-8 9 8 10 8-10Z" fill="#d9a928" stroke="#9b6500" strokeWidth="2"/>
+                    <path d="M36 96 23 109m81-13 13 13" stroke="#f2c99e" strokeWidth="9" strokeLinecap="round"/>
+                    <circle cx="113" cy="108" r="12" fill="#fff" stroke="#0b5735" strokeWidth="3"/>
+                    <path d="m107 108 4 4 8-9" fill="none" stroke="#0b7a45" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
+                  </svg>
+                </Box>
+                <Box>
+                  <Typography sx={{ color: "#16442e", fontWeight: 800, fontSize: "1rem", mb: 0.5 }}>
+                    Your trust matters
+                  </Typography>
+                  <Stack spacing={0.7}>
+                    {[
+                      ["🔒", "Private account", "Your details are visible only to authorized users."],
+                      ["👤", "Personal access", "You can view your own account and payment records."],
+                      ["🛡️", "Password protection", "Passwords are securely stored, not shown to staff."],
+                      ["💾", "Data care", "We take steps to protect account records."]
+                    ].map(([icon, title, detail]) => (
+                      <Box key={title} sx={{ display: "flex", gap: 1, alignItems: "flex-start" }}>
+                        <Typography component="span" sx={{ fontSize: "0.95rem", lineHeight: 1.35 }}>{icon}</Typography>
+                        <Box>
+                          <Typography sx={{ color: "#294735", fontSize: "0.78rem", fontWeight: 800, lineHeight: 1.25 }}>{title}</Typography>
+                          <Typography sx={{ color: "#66736a", fontSize: "0.72rem", lineHeight: 1.35 }}>{detail}</Typography>
+                        </Box>
+                      </Box>
+                    ))}
+                  </Stack>
+                </Box>
+              </Box>
+            )}
             <Stack direction="row" spacing={1} justifyContent="center" mb={3} sx={{ p: 0.6, bgcolor: "#f1f4ef", borderRadius: 3 }}>
               <Button fullWidth variant={!adminMode ? "contained" : "text"}
                 onClick={() => { setAdminMode(false); setError(""); }}
