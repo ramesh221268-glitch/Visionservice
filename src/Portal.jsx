@@ -327,67 +327,6 @@ export default function Portal() {
   }
 
 
-  async function changePassword(event, isAdmin = false) {
-    event.preventDefault();
-    setError("");
-    setMessage("");
-    if (passwordForm.newPassword.length < 8 || passwordForm.newPassword !== passwordForm.confirmPassword) {
-      setError("New password must be at least 8 characters and both entries must match.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const data = await api(isAdmin ? "/api/admin/change-password" : "/api/auth/change-password", {
-        method: "POST",
-        body: JSON.stringify({ currentPassword: passwordForm.currentPassword, newPassword: passwordForm.newPassword })
-      });
-      setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
-      setMustChangePassword(false);
-      setMessage(data.message || "Password changed successfully.");
-      if (!isAdmin) await loadCustomerData();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function resetCustomerPassword(item) {
-    if (!window.confirm(`Generate a temporary password for ${item.name}? Their current password will stop working.`)) return;
-    setError("");
-    setMessage("");
-    try {
-      const data = await api(`/api/admin/customers/${item.id}/reset-password`, { method: "POST", body: "{}" });
-      setResetPasswordResult({ name: item.name, password: data.temporaryPassword });
-      setMessage("Temporary password generated. Copy it and share it securely; it is shown only once.");
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  async function setCustomerActive(item, active) {
-    if (!window.confirm(`${active ? "Reactivate" : "Deactivate"} ${item.name}'s account?`)) return;
-    try {
-      await api(`/api/admin/customers/${item.id}/status`, { method: "PATCH", body: JSON.stringify({ active }) });
-      setMessage(active ? "Customer reactivated." : "Customer deactivated.");
-      await loadAdminData();
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  async function permanentlyDeleteCustomer(item) {
-    const confirmText = window.prompt(`Permanent deletion removes ${item.name} and ALL linked payment history. Type DELETE CUSTOMER ${item.id} to continue.`);
-    if (confirmText !== `DELETE CUSTOMER ${item.id}`) return;
-    try {
-      await api(`/api/admin/customers/${item.id}`, { method: "DELETE", body: JSON.stringify({ confirmText }) });
-      setMessage("Customer and associated payment history permanently deleted.");
-      await loadAdminData();
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
   const successfulTotal = transactions
     .filter((t) => t.status === "successful")
     .reduce((sum, t) => sum + Number(t.amount || 0), 0);
