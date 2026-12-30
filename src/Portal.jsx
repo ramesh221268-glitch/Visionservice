@@ -382,7 +382,8 @@ export default function Portal() {
       setError(err.message);
     }
   }
-\n  const successfulTotal = transactions
+
+  const successfulTotal = transactions
     .filter((t) => t.status === "successful")
     .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
