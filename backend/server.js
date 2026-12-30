@@ -383,7 +383,7 @@ app.post("/api/admin/transactions", adminAuth, (req,res) => {
   const parsed = manualPaymentSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid payment details." });
   const { customerId, category, amount, paidAmount, notes } = parsed.data;
-  if (!db.prepare("SELECT id FROM customers WHERE id = ?").get(customerId)) return res.status(404).json({ error: "Customer not found." });
+  if (!db.prepare("SELECT id FROM customers WHERE id = ? AND is_active = 1").get(customerId)) return res.status(404).json({ error: "Active customer not found." });
   const status = paidAmount >= amount ? "successful" : "pending";
   const result = db.prepare("INSERT INTO transactions (customer_id,category,amount,paid_amount,status,payment_method,notes) VALUES (?,?,?,?,?,'manual',?)").run(customerId,category,amount,paidAmount,status,notes || null);
   res.status(201).json({ id: result.lastInsertRowid, message: "Payment record created." });
@@ -435,8 +435,9 @@ app.delete("/api/admin/customers/:id", adminAuth, (req,res) => {
     return res.status(400).json({ error: `Type DELETE CUSTOMER ${id} to permanently delete this customer and their payment history.` });
   }
   const remove = db.transaction(() => {
-    const customer = db.prepare("SELECT id FROM customers WHERE id=?").get(id);
+    const customer = db.prepare("SELECT id,is_active FROM customers WHERE id=?").get(id);
     if (!customer) return false;
+    if (customer.is_active) throw new Error("Deactivate the customer before permanent deletion.");
     db.prepare("DELETE FROM transactions WHERE customer_id=?").run(id);
     db.prepare("DELETE FROM customers WHERE id=?").run(id);
     return true;
