@@ -266,7 +266,7 @@ app.post("/api/auth/login", async (req, res) => {
     return res.status(401).json({ error: "Invalid mobile number or password." });
   }
 
-  const token = setSession(res, { id: customer.id, role: "customer" });
+  const token = setSession(res, { id: customer.id, role: "customer", passwordVersion: customer.password_version, mustChangePassword: Boolean(customer.must_change_password) });
   res.json({ token, customer: publicCustomer(customer) });
 });
 
@@ -294,7 +294,10 @@ app.get("/api/auth/me", (req, res) => {
     if (!token) return res.json({ authenticated: false });
 
     const session = jwt.verify(token, JWT_SECRET);
-    if (session.role === "admin") {\n      if (session.passwordVersion !== Number(getSetting("admin_password_version") || 0)) return res.json({ authenticated: false });\n      return res.json({ authenticated: true, role: "admin" });\n    }
+    if (session.role === "admin") {
+      if (session.passwordVersion !== Number(getSetting("admin_password_version") || 0)) return res.json({ authenticated: false });
+      return res.json({ authenticated: true, role: "admin" });
+    }
 
     const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(session.id);
     if (!customer || !customer.is_active || session.passwordVersion !== customer.password_version) return res.json({ authenticated: false });
@@ -356,7 +359,8 @@ app.post("/api/admin/customers/:id/reset-password", adminAuth, async (req, res) 
   db.prepare("UPDATE customers SET password_hash=?,password_version=password_version+1,must_change_password=1 WHERE id=?").run(hash,id);
   res.json({ temporaryPassword, message: "Temporary password generated. Share it securely with the customer; it will be shown only once." });
 });
-\n// Customer can see only their own transactions
+
+// Customer can see only their own transactions
 app.get("/api/customer/transactions", customerAuth, (req, res) => {
   const transactions = db.prepare(`
     SELECT id, category, amount, paid_amount AS paidAmount, currency, status, payment_method AS paymentMethod, notes, created_at AS createdAt
@@ -384,7 +388,15 @@ app.post("/api/admin/transactions", adminAuth, (req,res) => {
   res.status(201).json({ id: result.lastInsertRowid, message: "Payment record created." });
 });
 
-app.delete("/api/admin/transactions/:id", adminAuth, (req,res) => {\n  const id = Number(req.params.id);\n  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid payment record." });\n  const result = db.prepare("DELETE FROM transactions WHERE id=?").run(id);\n  if (!result.changes) return res.status(404).json({ error: "Payment record not found." });\n  res.json({ message: "Payment record deleted." });\n});\n\napp.patch("/api/admin/transactions/:id", adminAuth, (req,res) => {
+app.delete("/api/admin/transactions/:id", adminAuth, (req,res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid payment record." });
+  const result = db.prepare("DELETE FROM transactions WHERE id=?").run(id);
+  if (!result.changes) return res.status(404).json({ error: "Payment record not found." });
+  res.json({ message: "Payment record deleted." });
+});
+
+app.patch("/api/admin/transactions/:id", adminAuth, (req,res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid payment record." });
   const parsed = manualPaymentSchema.omit({ customerId: true }).safeParse(req.body);
@@ -431,7 +443,8 @@ app.delete("/api/admin/customers/:id", adminAuth, (req,res) => {
   if (!remove()) return res.status(404).json({ error: "Customer not found." });
   res.json({ message: "Customer and associated payment history permanently deleted." });
 });
-\napp.get("/api/admin/transactions", adminAuth, (req, res) => {
+
+app.get("/api/admin/transactions", adminAuth, (req, res) => {
   const transactions = db.prepare(`
     SELECT t.id, t.category, t.amount, t.paid_amount AS paidAmount, t.currency, t.status, t.payment_method AS paymentMethod, t.notes, t.created_at AS createdAt,
            c.id AS customerId, c.name AS customerName, c.mobile AS customerMobile
