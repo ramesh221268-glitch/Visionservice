@@ -51,7 +51,7 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 
-  CREATE TABLE IF NOT EXISTS transactions (
+  CREATE TABLE IF NOT EXISTS admin_audit_log (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    admin_username TEXT NOT NULL,\n    action TEXT NOT NULL,\n    entity_type TEXT NOT NULL,\n    entity_id INTEGER NOT NULL,\n    details TEXT NOT NULL,\n    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n  );\n\n  CREATE TABLE IF NOT EXISTS transactions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     customer_id INTEGER NOT NULL,
     category TEXT NOT NULL CHECK(category IN ('GOLD','SILVER','1GM GOLD SAVING')),
@@ -220,7 +220,7 @@ app.post("/api/auth/login", async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: "Enter a valid mobile and password." });
 
   const customer = db.prepare("SELECT * FROM customers WHERE mobile = ?").get(parsed.data.mobile);
-  if (!customer || !(await bcrypt.compare(parsed.data.password, customer.password_hash))) {
+  if (!customer || customer.is_active === 0 || !(await bcrypt.compare(parsed.data.password, customer.password_hash))) {
     return res.status(401).json({ error: "Invalid mobile number or password." });
   }
 
@@ -242,7 +242,7 @@ app.post("/api/admin/login", async (req, res) => {
     return res.status(401).json({ error: "Invalid administrator credentials." });
   }
 
-  const token = setSession(res, { role: "admin" });
+  const token = setSession(res, { role: "admin", username: username.trim() });
   res.json({ token, message: "Administrator login successful." });
 });
 
@@ -420,7 +420,65 @@ app.post("/api/payments/webhook", (req, res) => {
   res.json({ received: true });
 });
 
-// Admin can see all customers and transactions
+
+// Admin safeguards: a timestamped SQLite backup is made before each mutation.
+const adminBackupDir = path.join(path.dirname(DATABASE_PATH), "admin-backups");
+async function createAdminBackup() {
+  fs.mkdirSync(adminBackupDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const backupPath = path.join(adminBackupDir, `visionservice-admin-${stamp}.db`);
+  await db.backup(backupPath);
+  return backupPath;
+}
+function recordAdminAudit(req, action, entityType, entityId, details) {
+  db.prepare(`
+    INSERT INTO admin_audit_log (admin_username, action, entity_type, entity_id, details)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(req.session.username || "admin", action, entityType, entityId, JSON.stringify(details));
+}
+const customerAdminSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  mobile: z.string().trim().regex(/^\\+?[0-9]{10,15}$/),
+  email: z.union([z.string().email().max(150), z.literal("")]).optional()
+});
+app.patch("/api/admin/customers/:id", adminAuth, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid customer ID." });
+  const parsed = customerAdminSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Check customer name, mobile and email." });
+  const existing = db.prepare("SELECT id, name, mobile, email FROM customers WHERE id = ?").get(id);
+  if (!existing) return res.status(404).json({ error: "Customer not found." });
+  const next = { name: parsed.data.name, mobile: parsed.data.mobile, email: parsed.data.email || null };
+  try {
+    const backupPath = await createAdminBackup();
+    db.prepare("UPDATE customers SET name = ?, mobile = ?, email = ? WHERE id = ?").run(next.name, next.mobile, next.email, id);
+    recordAdminAudit(req, "EDIT", "customer", id, { before: existing, after: next, backup: path.basename(backupPath) });
+    res.json({ message: "Customer details updated. Existing payment history is preserved." });
+  } catch (error) {
+    if (String(error.code || "").includes("SQLITE_CONSTRAINT")) return res.status(409).json({ error: "Mobile number is already registered." });
+    console.error(error); res.status(500).json({ error: "Customer update failed." });
+  }
+});
+app.patch("/api/admin/customers/:id/active", adminAuth, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0 || typeof req.body?.isActive !== "boolean") return res.status(400).json({ error: "Provide a valid customer ID and isActive boolean." });
+  const existing = db.prepare("SELECT id, is_active AS isActive FROM customers WHERE id = ?").get(id);
+  if (!existing) return res.status(404).json({ error: "Customer not found." });
+  if (existing.isActive === Number(req.body.isActive)) return res.json({ message: "No change required." });
+  try {
+    const backupPath = await createAdminBackup();
+    db.prepare("UPDATE customers SET is_active = ? WHERE id = ?").run(req.body.isActive ? 1 : 0, id);
+    recordAdminAudit(req, req.body.isActive ? "ACTIVATE" : "DEACTIVATE", "customer", id, { before: existing.isActive, after: req.body.isActive, backup: path.basename(backupPath) });
+    res.json({ message: req.body.isActive ? "Customer account activated." : "Customer account deactivated." });
+  } catch (error) {
+    console.error(error); res.status(500).json({ error: "Customer account status update failed." });
+  }
+});
+app.get("/api/admin/audit", adminAuth, (req, res) => {
+  const logs = db.prepare("SELECT id, admin_username AS adminUsername, action, entity_type AS entityType, entity_id AS entityId, details, created_at AS createdAt FROM admin_audit_log ORDER BY id DESC LIMIT 200").all();
+  res.json({ logs });
+});
+\n// Admin can see all customers and transactions
 app.get("/api/admin/customers", adminAuth, (req, res) => {
   const customers = db.prepare(`
     SELECT id, name, mobile, email, created_at AS createdAt
