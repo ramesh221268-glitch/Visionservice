@@ -25,23 +25,12 @@ import DiamondImage from "./assets/Silver.png";
 import OneGramGoldImage from "./assets/1Gmgold.png";
 
 
-const TROY_OUNCE_GRAMS = 31.1034768;
-const KALYAN_GOLD_RATE = {
-  gold24k: 12529,
-  gold22k: 11485,
-  publishedDate: "30 December 2026",
-  sourceUrl: "https://store.kalyanjewellers.net/kalyan-jewellers-store-kuniyamuthur-coimbatore/1713/gold-rate/en",
-};
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
+const RATE_SOURCE_URL = "https://www.livechennai.com/gold_silverrate_Coimbatore.asp";
 function formatRate(value) {
   if (!Number.isFinite(value) || value <= 0) return "—";
   return `₹${Math.round(value).toLocaleString("en-IN")}`;
 }
-function readSpotPrice(payload) {
-  const value = Number(payload?.price ?? payload?.pricePerOunce ?? payload?.value);
-  if (!Number.isFinite(value) || value <= 0) throw new Error("Invalid market price received.");
-  return value;
-}
-
 // Reusable Rate Card Component
 function RateCard({ title, price, description, color, background }) {
   return (
@@ -116,31 +105,31 @@ function RateCard({ title, price, description, color, background }) {
 export default function App() {
   // Active banner state
   const [activeBanner, setActiveBanner] = useState("gold");
-  const [metalRates, setMetalRates] = useState({ gold24k: KALYAN_GOLD_RATE.gold24k, gold22k: KALYAN_GOLD_RATE.gold22k });
+  const [metalRates, setMetalRates] = useState(null);
   const [ratesError, setRatesError] = useState("");
   const [ratesUpdatedAt, setRatesUpdatedAt] = useState(null);
+  const [ratesPublishedDate, setRatesPublishedDate] = useState("");
 
-  // Read-only market data; this does not access customer accounts or payment records.
+  // Read-only Coimbatore rates from Live Chennai via the public backend endpoint.
+  // This request does not access or modify customer accounts or payment records.
   useEffect(() => {
     let cancelled = false;
     async function refreshMetalRates() {
       try {
-        const silverResponse = await fetch("https://api.gold-api.com/price/XAG/INR", { cache: "no-store" });
-        if (!silverResponse.ok) throw new Error("Live silver market rate is temporarily unavailable.");
-        const silverData = await silverResponse.json();
-        const silverPerGram = readSpotPrice(silverData) / TROY_OUNCE_GRAMS;
+        const response = await fetch(`${API_BASE_URL}/api/market-rates/coimbatore`, { cache: "no-store" });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Coimbatore rates are temporarily unavailable.");
         if (!cancelled) {
-          setMetalRates({
-            gold24k: KALYAN_GOLD_RATE.gold24k,
-            gold22k: KALYAN_GOLD_RATE.gold22k,
-            silver1g: silverPerGram, silver10g: silverPerGram * 10,
-            silver100g: silverPerGram * 100, silver1kg: silverPerGram * 1000
-          });
-          setRatesUpdatedAt(new Date());
+          setMetalRates(data);
+          setRatesPublishedDate(data.publishedDate || "");
+          setRatesUpdatedAt(data.lastUpdated || "");
           setRatesError("");
         }
       } catch (error) {
-        if (!cancelled) setRatesError(error.message || "Unable to load live metal rates.");
+        if (!cancelled) {
+          setMetalRates(null);
+          setRatesError(error.message || "Unable to load Coimbatore rates.");
+        }
       }
     }
     refreshMetalRates();
@@ -228,7 +217,7 @@ export default function App() {
               },
             }}
           >
-            Kalyan Jewellers Gold Rate
+            Coimbatore Gold Rate
           </Typography>
 
           <Typography
@@ -239,7 +228,7 @@ export default function App() {
               fontSize: { xs: "0.8rem", sm: "1rem" },
             }}
           >
-            Coimbatore | Official rate published: {KALYAN_GOLD_RATE.publishedDate}
+            Coimbatore | Published: {ratesPublishedDate || "Date unavailable"}
           </Typography>
 
           <Grid container spacing={{ xs: 1.5, sm: 2, md: 3 }}>
@@ -315,7 +304,7 @@ export default function App() {
             textAlign="center"
             sx={{ mt: 2, color: "text.secondary" }}
           >
-            * Source: <a href={KALYAN_GOLD_RATE.sourceUrl} target="_blank" rel="noreferrer" style={{ color: "inherit", textDecoration: "underline" }}>Kalyan Jewellers – Kuniyamuthur, Coimbatore (official rate page)</a>. Latest date shown on the source page; GST and making charges extra.
+            * Source: <a href={RATE_SOURCE_URL} target="_blank" rel="noreferrer" style={{ color: "inherit", textDecoration: "underline" }}>Live Chennai – Coimbatore reference rates</a>. Indicative rates; GST and making charges extra.
           </Typography>
 
         </Box>
@@ -346,7 +335,7 @@ export default function App() {
             color="text.secondary"
             sx={{ mb: { xs: 2, md: 3 } }}
           >
-            Coimbatore | Live indicative spot-based rate
+            Coimbatore | Indicative local reference rate
           </Typography>
 
           <Grid container spacing={{ xs: 1.5, sm: 2, md: 3 }}>
@@ -407,10 +396,10 @@ export default function App() {
             textAlign="center"
             sx={{ mt: 2, color: "text.secondary" }}
           >
-            * Silver uses a separate live spot-price feed, not Kalyan Jewellers. Local jeweller premiums, GST and making charges may differ.
+            * Gold and silver figures are taken from the Coimbatore rate page above. Rates are indicative and may differ by jeweller; GST and making charges extra.
           </Typography>
           <Typography variant="caption" display="block" textAlign="center" sx={{ mt: 1, color: ratesError ? "error.main" : "text.secondary" }}>
-            {ratesError ? ratesError : ratesUpdatedAt ? `Market data refreshed: ${ratesUpdatedAt.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })} IST` : "Fetching live market rates…"}
+            {ratesError ? ratesError : ratesUpdatedAt ? `Source last updated: ${ratesUpdatedAt} | Checked: ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST` : "Fetching Coimbatore rates…"}
           </Typography>
 
         </Box>
