@@ -226,6 +226,63 @@ function publicCustomer(customer) {
   };
 }
 
+
+// Public, read-only Coimbatore market rates. This route does not read or write the customer database.
+app.get("/api/market-rates/coimbatore", async (req, res) => {
+  const sourceUrl = "https://www.livechennai.com/gold_silverrate_Coimbatore.asp";
+  try {
+    const response = await fetch(sourceUrl, {
+      headers: { "User-Agent": "Visionservice market-rate reader/1.0" },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!response.ok) throw new Error("Rate source returned an error.");
+    const html = await response.text();
+    const clean = (value) => value.replace(/<script[\\s\\S]*?<\\/script>/gi, " ")
+      .replace(/<style[\\s\\S]*?<\\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ")
+      .replace(/&amp;/gi, "&").replace(/\\s+/g, " ").trim();
+    const tables = [...html.matchAll(/<table\\b[^>]*>([\\s\\S]*?)<\\/table>/gi)].map(m => ({
+      text: clean(m[1]),
+      rows: [...m[1].matchAll(/<tr\\b[^>]*>([\\s\\S]*?)<\\/tr>/gi)].map(row =>
+        [...row[1].matchAll(/<t[dh]\\b[^>]*>([\\s\\S]*?)<\\/t[dh]>/gi)].map(cell => clean(cell[1]))
+      )
+    }));
+    const datePattern = /^\\d{1,2}\\/[A-Za-z]{3}\\/\\d{4}$/;
+    const goldTable = tables.find(t => /Pure Gold/i.test(t.text) && /Standard Gold/i.test(t.text));
+    const silverTable = tables.find(t => /Ready Silver/i.test(t.text));
+    const goldRow = goldTable?.rows.find(row => datePattern.test(row[0] || "") && row.length >= 5);
+    const silverRow = silverTable?.rows.find(row => datePattern.test(row[0] || "") && row.length >= 3);
+    const number = (value) => {
+      const parsed = Number(String(value || "").replace(/,/g, "").replace(/[^0-9.]/g, ""));
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    };
+    const publishedDate = goldRow?.[0] || silverRow?.[0] || "";
+    const gold24k = number(goldRow?.[1]);
+    const gold22k = number(goldRow?.[3]);
+    const silver1g = number(silverRow?.[1]);
+    const updateMatch = clean(html).match(/Last Update Time:\\s*(\\d{1,2}\\/\\d{1,2}\\/\\d{4}\\s+\\d{1,2}:\\d{2}:\\d{2}\\s+[AP]M)/i);
+    if (!publishedDate || !gold24k || !gold22k || !silver1g) {
+      throw new Error("The source page format changed or today's rates are not published.");
+    }
+    res.set("Cache-Control", "no-store");
+    res.json({
+      city: "Coimbatore",
+      gold24k,
+      gold22k,
+      silver1g,
+      silver10g: silver1g * 10,
+      silver100g: silver1g * 100,
+      silver1kg: silver1g * 1000,
+      publishedDate,
+      lastUpdated: updateMatch?.[1] || publishedDate,
+      sourceName: "Live Chennai",
+      sourceUrl
+    });
+  } catch (error) {
+    res.status(503).json({ error: error.message || "Coimbatore rates are temporarily unavailable." });
+  }
+});
+
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok", service: "Vision Services API" });
 });
