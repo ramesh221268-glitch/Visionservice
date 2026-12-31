@@ -1,4 +1,4 @@
-﻿
+
 import React, { useState, useEffect, useRef } from "react";
 import Portal from "./Portal.jsx";
 import BrandLogo from "./components/BrandLogo.jsx";
@@ -26,6 +26,12 @@ import OneGramGoldImage from "./assets/1Gmgold.png";
 
 
 const TROY_OUNCE_GRAMS = 31.1034768;
+const KALYAN_GOLD_RATE = {
+  gold24k: 12529,
+  gold22k: 11485,
+  publishedDate: "30 December 2026",
+  sourceUrl: "https://store.kalyanjewellers.net/kalyan-jewellers-store-kuniyamuthur-coimbatore/1713/gold-rate/en",
+};
 function formatRate(value) {
   if (!Number.isFinite(value) || value <= 0) return "—";
   return `₹${Math.round(value).toLocaleString("en-IN")}`;
@@ -119,17 +125,14 @@ export default function App() {
     let cancelled = false;
     async function refreshMetalRates() {
       try {
-        const [goldResponse, silverResponse] = await Promise.all([
-          fetch("https://api.gold-api.com/price/XAU/INR", { cache: "no-store" }),
-          fetch("https://api.gold-api.com/price/XAG/INR", { cache: "no-store" })
-        ]);
-        if (!goldResponse.ok || !silverResponse.ok) throw new Error("Live market rates are temporarily unavailable.");
-        const [goldData, silverData] = await Promise.all([goldResponse.json(), silverResponse.json()]);
-        const gold24k = readSpotPrice(goldData) / TROY_OUNCE_GRAMS;
+        const silverResponse = await fetch("https://api.gold-api.com/price/XAG/INR", { cache: "no-store" });
+        if (!silverResponse.ok) throw new Error("Live silver market rate is temporarily unavailable.");
+        const silverData = await silverResponse.json();
         const silverPerGram = readSpotPrice(silverData) / TROY_OUNCE_GRAMS;
         if (!cancelled) {
           setMetalRates({
-            gold24k, gold22k: gold24k * (22 / 24),
+            gold24k: KALYAN_GOLD_RATE.gold24k,
+            gold22k: KALYAN_GOLD_RATE.gold22k,
             silver1g: silverPerGram, silver10g: silverPerGram * 10,
             silver100g: silverPerGram * 100, silver1kg: silverPerGram * 1000
           });
@@ -225,7 +228,7 @@ export default function App() {
               },
             }}
           >
-            Today's Gold Rate
+            Kalyan Jewellers Gold Rate
           </Typography>
 
           <Typography
@@ -236,7 +239,7 @@ export default function App() {
               fontSize: { xs: "0.8rem", sm: "1rem" },
             }}
           >
-            Chennai | {new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "long", year: "numeric" })}
+            Coimbatore | Official rate published: {KALYAN_GOLD_RATE.publishedDate}
           </Typography>
 
           <Grid container spacing={{ xs: 1.5, sm: 2, md: 3 }}>
@@ -312,7 +315,7 @@ export default function App() {
             textAlign="center"
             sx={{ mt: 2, color: "text.secondary" }}
           >
-            * Indicative gold rates. GST and making charges extra.
+            * Source: <a href={KALYAN_GOLD_RATE.sourceUrl} target="_blank" rel="noreferrer" style={{ color: "inherit", textDecoration: "underline" }}>Kalyan Jewellers – Kuniyamuthur, Coimbatore (official rate page)</a>. Latest date shown on the source page; GST and making charges extra.
           </Typography>
 
         </Box>
@@ -343,7 +346,7 @@ export default function App() {
             color="text.secondary"
             sx={{ mb: { xs: 2, md: 3 } }}
           >
-            Chennai | Daily Market Rate
+            Coimbatore | Live indicative spot-based rate
           </Typography>
 
           <Grid container spacing={{ xs: 1.5, sm: 2, md: 3 }}>
@@ -404,7 +407,7 @@ export default function App() {
             textAlign="center"
             sx={{ mt: 2, color: "text.secondary" }}
           >
-            * Indicative spot-based INR rates. Local jeweller premiums, GST and making charges may differ.
+            * Silver uses a separate live spot-price feed, not Kalyan Jewellers. Local jeweller premiums, GST and making charges may differ.
           </Typography>
           <Typography variant="caption" display="block" textAlign="center" sx={{ mt: 1, color: ratesError ? "error.main" : "text.secondary" }}>
             {ratesError ? ratesError : ratesUpdatedAt ? `Market data refreshed: ${ratesUpdatedAt.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })} IST` : "Fetching live market rates…"}
