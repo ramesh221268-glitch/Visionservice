@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "server": "node backend/server.js",
     "backup:db": "node scripts/backup-database.js",
-    "restore:db": "node scripts/restore-database.js"
+    "restore:db": "node scripts/restore-database.js",
+    "test:security": "node scripts/test-data-protection.js"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
