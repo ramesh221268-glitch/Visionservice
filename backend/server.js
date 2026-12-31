@@ -237,17 +237,17 @@ app.get("/api/market-rates/coimbatore", async (req, res) => {
     });
     if (!response.ok) throw new Error("Rate source returned an error.");
     const html = await response.text();
-    const clean = (value) => value.replace(/<script[\\s\\S]*?<\\/script>/gi, " ")
-      .replace(/<style[\\s\\S]*?<\\/style>/gi, " ")
+    const clean = (value) => value.replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
       .replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ")
-      .replace(/&amp;/gi, "&").replace(/\\s+/g, " ").trim();
-    const tables = [...html.matchAll(/<table\\b[^>]*>([\\s\\S]*?)<\\/table>/gi)].map(m => ({
+      .replace(/&amp;/gi, "&").replace(/\s+/g, " ").trim();
+    const tables = [...html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)].map(m => ({
       text: clean(m[1]),
-      rows: [...m[1].matchAll(/<tr\\b[^>]*>([\\s\\S]*?)<\\/tr>/gi)].map(row =>
-        [...row[1].matchAll(/<t[dh]\\b[^>]*>([\\s\\S]*?)<\\/t[dh]>/gi)].map(cell => clean(cell[1]))
+      rows: [...m[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(row =>
+        [...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(cell => clean(cell[1]))
       )
     }));
-    const datePattern = /^\\d{1,2}\\/[A-Za-z]{3}\\/\\d{4}$/;
+    const datePattern = /^\d{1,2}\/[A-Za-z]{3}\/\d{4}$/;
     const goldTable = tables.find(t => /Pure Gold/i.test(t.text) && /Standard Gold/i.test(t.text));
     const silverTable = tables.find(t => /Ready Silver/i.test(t.text));
     const goldRow = goldTable?.rows.find(row => datePattern.test(row[0] || "") && row.length >= 5);
@@ -260,7 +260,7 @@ app.get("/api/market-rates/coimbatore", async (req, res) => {
     const gold24k = number(goldRow?.[1]);
     const gold22k = number(goldRow?.[3]);
     const silver1g = number(silverRow?.[1]);
-    const updateMatch = clean(html).match(/Last Update Time:\\s*(\\d{1,2}\\/\\d{1,2}\\/\\d{4}\\s+\\d{1,2}:\\d{2}:\\d{2}\\s+[AP]M)/i);
+    const updateMatch = clean(html).match(/Last Update Time:\s*(\d{1,2}\/\d{1,2}\/\d{4}\s+\d{1,2}:\d{2}:\d{2}\s+[AP]M)/i);
     if (!publishedDate || !gold24k || !gold22k || !silver1g) {
       throw new Error("The source page format changed or today's rates are not published.");
     }
