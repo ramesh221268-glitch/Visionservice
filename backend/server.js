@@ -40,6 +40,21 @@ const db = new Database(DATABASE_PATH);
 db.pragma("journal_mode = WAL");
 db.pragma("foreign_keys = ON");
 
+// Additive audit table: does not alter customer or payment records.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS admin_audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_role TEXT NOT NULL,
+    event TEXT NOT NULL,
+    method TEXT NOT NULL,
+    route TEXT NOT NULL,
+    status_code INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_admin_audit_created_at
+    ON admin_audit_logs(created_at DESC);
+`);
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS customers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -87,6 +102,14 @@ db.prepare("INSERT OR IGNORE INTO app_settings (key,value) VALUES ('admin_passwo
 db.prepare("INSERT OR IGNORE INTO app_settings (key,value) VALUES ('admin_password_version','0')").run();
 const getSetting = (key) => db.prepare("SELECT value FROM app_settings WHERE key = ?").get(key)?.value;
 const setSetting = (key, value) => db.prepare("INSERT INTO app_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, String(value));
+function writeAuditLog(event, method = "POST", route = "/api/admin/login", statusCode = 200) {
+  try {
+    db.prepare("INSERT INTO admin_audit_logs (actor_role,event,method,route,status_code) VALUES ('admin',?,?,?,?)")
+      .run(event, method, route.slice(0, 180), statusCode);
+  } catch (error) {
+    console.error("Unable to write admin audit event:", error.message);
+  }
+}
 
 // Preserve old records while upgrading the payment table for admin-managed payments.
 const txCols = db.prepare("PRAGMA table_info(transactions)").all();
@@ -135,6 +158,24 @@ app.use(rateLimit({
   standardHeaders: "draft-8",
   legacyHeaders: false
 }));
+
+// Dedicated brute-force protection for credential endpoints.
+const customerLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 8,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many login attempts. Please wait 15 minutes and try again." }
+});
+const adminLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many administrator login attempts. Please wait 15 minutes and try again." }
+});
+app.use("/api/auth/login", customerLoginLimiter);
+app.use("/api/admin/login", adminLoginLimiter);
 
 const categories = ["GOLD", "SILVER", "1GM GOLD SAVING"];
 
@@ -204,6 +245,10 @@ function requireAuth(role, options = {}) {
       }
 
       req.session = session;
+      if (role === "admin") {
+        const auditRoute = (req.originalUrl || req.path).split("?")[0].slice(0, 180);
+        res.once("finish", () => writeAuditLog("admin.access", req.method, auditRoute, res.statusCode));
+      }
       next();
     } catch {
       return res.status(401).json({ error: "Session expired. Please log in again." });
@@ -339,9 +384,11 @@ app.post("/api/admin/login", async (req, res) => {
   const passwordMatches = await bcrypt.compare(password, getSetting("admin_password_hash"));
 
   if (!usernameMatches || !passwordMatches) {
+    writeAuditLog("admin.login.failed", "POST", "/api/admin/login", 401);
     return res.status(401).json({ error: "Invalid administrator credentials." });
   }
 
+  writeAuditLog("admin.login.success", "POST", "/api/admin/login", 200);
   const token = setSession(res, { role: "admin", passwordVersion: Number(getSetting("admin_password_version") || 0) });
   res.json({ token, message: "Administrator login successful." });
 });
@@ -367,6 +414,12 @@ app.get("/api/auth/me", (req, res) => {
 });
 
 app.post("/api/auth/logout", (req, res) => {
+  try {
+    const token = readSessionToken(req);
+    if (token && jwt.verify(token, JWT_SECRET).role === "admin") {
+      writeAuditLog("admin.logout", "POST", "/api/auth/logout", 200);
+    }
+  } catch { /* Expired sessions are simply cleared. */ }
   clearSession(res);
   res.json({ message: "Logged out." });
 });
@@ -512,6 +565,19 @@ app.get("/api/admin/transactions", adminAuth, (req, res) => {
     ORDER BY t.id DESC
   `).all();
   res.json({ transactions });
+});
+
+app.get("/api/admin/audit-logs", adminAuth, (req, res) => {
+  const requested = Number(req.query.limit || 100);
+  const limit = Number.isFinite(requested) ? Math.min(200, Math.max(1, Math.floor(requested))) : 100;
+  const logs = db.prepare(`
+    SELECT id, event, method, route, status_code AS statusCode, created_at AS createdAt
+    FROM admin_audit_logs
+    ORDER BY id DESC
+    LIMIT ?
+  `).all(limit);
+  res.set("Cache-Control", "no-store");
+  res.json({ logs });
 });
 
 app.get("/api/admin/summary", adminAuth, (req, res) => {
