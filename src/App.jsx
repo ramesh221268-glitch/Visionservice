@@ -116,7 +116,7 @@ function RateCard({ title, price, description, color, background }) {
 export default function App() {
   // Active banner state
   const [activeBanner, setActiveBanner] = useState("gold");
-  const [metalRates, setMetalRates] = useState(null);
+  const [metalRates, setMetalRates] = useState({ gold24k: KALYAN_GOLD_RATE.gold24k, gold22k: KALYAN_GOLD_RATE.gold22k });
   const [ratesError, setRatesError] = useState("");
   const [ratesUpdatedAt, setRatesUpdatedAt] = useState(null);
 
