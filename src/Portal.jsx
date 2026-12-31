@@ -61,6 +61,7 @@ export default function Portal() {
   const [transactions, setTransactions] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [summary, setSummary] = useState(null);
+  const [auditLogs, setAuditLogs] = useState([]);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -77,14 +78,16 @@ export default function Portal() {
   }
 
   async function loadAdminData() {
-    const [s, c, t] = await Promise.all([
+    const [s, c, t, a] = await Promise.all([
       api("/api/admin/summary"),
       api("/api/admin/customers"),
-      api("/api/admin/transactions")
+      api("/api/admin/transactions"),
+      api("/api/admin/audit-logs?limit=100")
     ]);
     setSummary(s);
     setCustomers(c.customers || []);
     setTransactions(t.transactions || []);
+    setAuditLogs(a.logs || []);
   }
 
   async function refreshSession() {
@@ -659,6 +662,39 @@ export default function Portal() {
                 ))}
               </Grid>
             )}
+
+            <Paper sx={{ p: { xs: 2, sm: 3 }, borderRadius: 3 }}>
+              <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1}>
+                <Box>
+                  <Typography variant="h6" fontWeight={800}>Admin Access Log</Typography>
+                  <Typography variant="body2" color="text.secondary">Recent administrator sign-ins and protected actions. Passwords and customer details are never recorded here.</Typography>
+                </Box>
+                <Button onClick={() => loadAdminData().catch((e) => setError(e.message))}>Refresh</Button>
+              </Stack>
+              <Divider />
+              {auditLogs.length === 0 ? (
+                <Typography color="text.secondary" p={2}>No administrator activity recorded yet.</Typography>
+              ) : (
+                <Box sx={{ overflowX: "auto" }}>
+                  <Table size="small">
+                    <TableHead><TableRow>
+                      <TableCell>Time</TableCell><TableCell>Event</TableCell>
+                      <TableCell>Route</TableCell><TableCell>Status</TableCell>
+                    </TableRow></TableHead>
+                    <TableBody>
+                      {auditLogs.map((log) => (
+                        <TableRow key={log.id}>
+                          <TableCell>{new Date(log.createdAt + (log.createdAt?.endsWith("Z") ? "" : "Z")).toLocaleString("en-IN")}</TableCell>
+                          <TableCell>{log.event}</TableCell>
+                          <TableCell sx={{ maxWidth: 260, overflowWrap: "anywhere" }}>{log.method} {log.route}</TableCell>
+                          <TableCell>{log.statusCode}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Box>
+              )}
+            </Paper>
 
             <Paper component="form" onSubmit={savePaymentRecord} sx={{ p: { xs: 2, sm: 3 }, borderRadius: 3 }}>
               <Typography variant="h6" fontWeight={800} mb={2}>
