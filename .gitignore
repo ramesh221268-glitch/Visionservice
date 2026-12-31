@@ -33,3 +33,8 @@ backend/data/
 *.sg-backup
 backend/*.before-*
 Visionservice-Review.zip
+
+# Encrypted Visionservice database backups
+backend/backups/
+*.vbackup
+*.sqlite.snapshot
