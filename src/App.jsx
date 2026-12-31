@@ -24,6 +24,18 @@ import GoldImage from "./assets/GoldH.png";
 import DiamondImage from "./assets/Silver.png";
 import OneGramGoldImage from "./assets/1Gmgold.png";
 
+
+const TROY_OUNCE_GRAMS = 31.1034768;
+function formatRate(value) {
+  if (!Number.isFinite(value) || value <= 0) return "—";
+  return `₹${Math.round(value).toLocaleString("en-IN")}`;
+}
+function readSpotPrice(payload) {
+  const value = Number(payload?.price ?? payload?.pricePerOunce ?? payload?.value);
+  if (!Number.isFinite(value) || value <= 0) throw new Error("Invalid market price received.");
+  return value;
+}
+
 // Reusable Rate Card Component
 function RateCard({ title, price, description, color, background }) {
   return (
@@ -98,6 +110,40 @@ function RateCard({ title, price, description, color, background }) {
 export default function App() {
   // Active banner state
   const [activeBanner, setActiveBanner] = useState("gold");
+  const [metalRates, setMetalRates] = useState(null);
+  const [ratesError, setRatesError] = useState("");
+  const [ratesUpdatedAt, setRatesUpdatedAt] = useState(null);
+
+  // Read-only market data; this does not access customer accounts or payment records.
+  useEffect(() => {
+    let cancelled = false;
+    async function refreshMetalRates() {
+      try {
+        const [goldResponse, silverResponse] = await Promise.all([
+          fetch("https://api.gold-api.com/price/XAU/INR", { cache: "no-store" }),
+          fetch("https://api.gold-api.com/price/XAG/INR", { cache: "no-store" })
+        ]);
+        if (!goldResponse.ok || !silverResponse.ok) throw new Error("Live market rates are temporarily unavailable.");
+        const [goldData, silverData] = await Promise.all([goldResponse.json(), silverResponse.json()]);
+        const gold24k = readSpotPrice(goldData) / TROY_OUNCE_GRAMS;
+        const silverPerGram = readSpotPrice(silverData) / TROY_OUNCE_GRAMS;
+        if (!cancelled) {
+          setMetalRates({
+            gold24k, gold22k: gold24k * (22 / 24),
+            silver1g: silverPerGram, silver10g: silverPerGram * 10,
+            silver100g: silverPerGram * 100, silver1kg: silverPerGram * 1000
+          });
+          setRatesUpdatedAt(new Date());
+          setRatesError("");
+        }
+      } catch (error) {
+        if (!cancelled) setRatesError(error.message || "Unable to load live metal rates.");
+      }
+    }
+    refreshMetalRates();
+    const timer = window.setInterval(refreshMetalRates, 30 * 60 * 1000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, []);
 
   // Banner reference
   const bannerRef = useRef(null);
@@ -190,7 +236,7 @@ export default function App() {
               fontSize: { xs: "0.8rem", sm: "1rem" },
             }}
           >
-            Chennai | 19 November 2026
+            Chennai | {new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "long", year: "numeric" })}
           </Typography>
 
           <Grid container spacing={{ xs: 1.5, sm: 2, md: 3 }}>
@@ -200,7 +246,7 @@ export default function App() {
             <Grid size={{ xs: 12, sm: 6 }}>
               <RateCard
                 title="24K Gold (1 Gram)"
-                price="₹13,069"
+                price={metalRates ? formatRate(metalRates.gold24k) : ratesError ? "Unavailable" : "Loading…"}
                 description="99.9% Pure Gold"
                 color="#9B6500"
                 background="#FFF3D1"
@@ -248,7 +294,7 @@ export default function App() {
                       my: 1,
                     }}
                   >
-                    ₹11,980
+                    {metalRates ? formatRate(metalRates.gold22k) : ratesError ? "Unavailable" : "Loading…"}
                   </Typography>
 
                   <Typography variant="body2" color="text.secondary">
@@ -307,7 +353,7 @@ export default function App() {
             <Grid size={{ xs: 6, sm: 6, md: 3 }}>
               <RateCard
                 title="Silver (1 Gram)"
-                price="₹203"
+                price={metalRates ? formatRate(metalRates.silver1g) : ratesError ? "Unavailable" : "Loading…"}
                 description="Per Gram"
                 color="#475569"
                 background="#EEF1F5"
@@ -319,7 +365,7 @@ export default function App() {
             <Grid size={{ xs: 6, sm: 6, md: 3 }}>
               <RateCard
                 title="Silver (10 Gram)"
-                price="₹2,030"
+                price={metalRates ? formatRate(metalRates.silver10g) : ratesError ? "Unavailable" : "Loading…"}
                 description="Per 10 Grams"
                 color="#475569"
                 background="#EEF1F5"
@@ -331,7 +377,7 @@ export default function App() {
             <Grid size={{ xs: 6, sm: 6, md: 3 }}>
               <RateCard
                 title="Silver (100 Gram)"
-                price="₹20,300"
+                price={metalRates ? formatRate(metalRates.silver100g) : ratesError ? "Unavailable" : "Loading…"}
                 description="Per 100 Grams"
                 color="#475569"
                 background="#EEF1F5"
@@ -343,7 +389,7 @@ export default function App() {
             <Grid size={{ xs: 6, sm: 6, md: 3 }}>
               <RateCard
                 title="Silver (1 KG)"
-                price="₹2,03,000"
+                price={metalRates ? formatRate(metalRates.silver1kg) : ratesError ? "Unavailable" : "Loading…"}
                 description="Per Kilogram"
                 color="#475569"
                 background="#EEF1F5"
@@ -358,7 +404,10 @@ export default function App() {
             textAlign="center"
             sx={{ mt: 2, color: "text.secondary" }}
           >
-            * Indicative silver rates only. GST and other charges extra.
+            * Indicative spot-based INR rates. Local jeweller premiums, GST and making charges may differ.
+          </Typography>
+          <Typography variant="caption" display="block" textAlign="center" sx={{ mt: 1, color: ratesError ? "error.main" : "text.secondary" }}>
+            {ratesError ? ratesError : ratesUpdatedAt ? `Market data refreshed: ${ratesUpdatedAt.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })} IST` : "Fetching live market rates…"}
           </Typography>
 
         </Box>
