@@ -8,7 +8,9 @@
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "server": "node backend/server.js"
+    "server": "node backend/server.js",
+    "backup:db": "node scripts/backup-database.js",
+    "restore:db": "node scripts/restore-database.js"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
